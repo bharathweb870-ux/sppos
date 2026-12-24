@@ -222,55 +222,53 @@
                     @if ($cart['lines'] === [])
                         <p class="text-sm text-[#667085]">The cart is empty. Scan a barcode or add a product.</p>
                     @else
-                        <div class="space-y-3">
+                        <div class="space-y-2">
                             @foreach ($cart['lines'] as $line)
-                                <div class="rounded-xl border border-[#E1E7F0] p-3">
-                                    <div class="flex items-start justify-between gap-2">
-                                        <div class="flex min-w-0 gap-3">
-                                            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-bold text-[#667085]">
-                                                {{ strtoupper(substr($line['name'], 0, 2)) }}
-                                            </div>
-                                            <div class="min-w-0">
-                                                <p class="truncate text-[15px] font-semibold text-[#172033]">
-                                                    {{ $line['name'] }}
-                                                    @unless ($line['is_active'])
-                                                        <span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Inactive</span>
-                                                    @endunless
-                                                </p>
-                                                <p class="text-xs text-[#667085]">{{ number_format($line['price'], 2) }} {{ $business->currency }} / {{ $line['unit'] }}</p>
-                                            </div>
-                                        </div>
-                                        <div class="text-right">
-                                            <p class="text-[15px] font-bold text-[#172033]">{{ number_format($line['line_total'], 2) }}</p>
-                                            <form method="POST" action="{{ route('pos.cart.remove') }}" class="mt-1">
-                                                @csrf
-                                                                                                 <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
-                                                 <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
-                                                 <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
-                                                <button type="submit" class="text-xs text-[#DC2626] hover:underline">Remove</button>
-                                            </form>
-                                        </div>
-                                    </div>
-
-                                    <form method="POST" action="{{ route('pos.cart.update') }}" class="pos-update-form mt-2 flex flex-wrap items-center gap-2">
+                                <div class="rounded-xl border border-[#E1E7F0] p-2">
+                                    <form method="POST" action="{{ route('pos.cart.update') }}" class="pos-update-form flex flex-nowrap items-center gap-2">
                                         @csrf
                                         <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
                                         <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
                                         <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
-                                        <label class="text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Qty</label>
-                                        <div class="flex items-center gap-1">
+                                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3F6FC] text-xs font-bold text-[#667085]">
+                                                {{ strtoupper(substr($line['name'], 0, 2)) }}
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="truncate text-sm font-semibold text-[#172033]">
+                                                    {{ $line['name'] }}
+                                                    @unless ($line['is_active'])
+                                                        <span class="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-medium text-amber-800">Inactive</span>
+                                                    @endunless
+                                                </p>
+                                                <p class="truncate text-[11px] text-[#667085]">{{ number_format($line['price'], 2) }} {{ $business->currency }} / {{ $line['unit'] }}</p>
+                                            </div>
+                                        </div>
+                                        <div class="flex shrink-0 items-center gap-1">
                                             <button type="button" data-qty-step="-1" aria-label="Decrease quantity"
-                                                    class="h-9 w-9 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-base font-semibold text-[#172033] hover:bg-slate-100">&minus;</button>
+                                                    class="h-8 w-8 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-sm font-semibold text-[#172033] hover:bg-slate-100">&minus;</button>
                                             <input name="quantity" type="number" step="0.001" min="0" value="{{ rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.') }}"
-                                                   class="h-9 w-16 rounded-lg border border-[#E1E7F0] bg-white px-1 text-center text-sm focus:border-[#1769E8] focus:outline-none">
+                                                   class="h-8 w-12 rounded-lg border border-[#E1E7F0] bg-white px-1 text-center text-sm focus:border-[#1769E8] focus:outline-none">
                                             <button type="button" data-qty-step="1" aria-label="Increase quantity"
-                                                    class="h-9 w-9 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-base font-semibold text-[#172033] hover:bg-slate-100">+</button>
+                                                    class="h-8 w-8 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-sm font-semibold text-[#172033] hover:bg-slate-100">+</button>
                                         </div>
                                         @if ($tenantContext->hasPermission('sales.discount'))
-                                            <label class="text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Disc.</label>
                                             <input name="discount" type="number" step="0.01" min="0" value="{{ number_format($line['discount'], 2, '.', '') }}"
-                                                   class="h-9 w-20 rounded-lg border border-[#E1E7F0] bg-white px-2 text-sm focus:border-[#1769E8] focus:outline-none">
+                                                   class="h-8 w-16 shrink-0 rounded-lg border border-[#E1E7F0] bg-white px-1 text-center text-xs focus:border-[#1769E8] focus:outline-none" title="Discount">
                                         @endif
+                                        <div class="shrink-0 text-right">
+                                            <p class="text-sm font-bold text-[#172033]">{{ number_format($line['line_total'], 2) }}</p>
+                                        </div>
+                                        <button type="button" class="pos-remove-trigger shrink-0 text-[#DC2626] hover:text-red-700" aria-label="Remove"
+                                                data-remove-line="{{ $line['line_key'] }}" data-remove-product="{{ $line['product_id'] }}" data-remove-variant="{{ $line['variant_id'] }}">
+                                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                        </button>
+                                    </form>
+                                    <form method="POST" action="{{ route('pos.cart.remove') }}" class="pos-remove-form hidden">
+                                        @csrf
+                                        <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
+                                        <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
+                                        <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
                                     </form>
                                 </div>
                             @endforeach
@@ -279,7 +277,7 @@
                 </div>
 
                 <div class="shrink-0 border-t border-[#E1E7F0] p-4">
-                    @if ($isRestaurantTemplate)
+                    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
                         @php
                             $currentOrderType = session('pos_order_type', 'dine_in');
                             $currentTableId = session('pos_restaurant_table_id');
@@ -330,7 +328,7 @@
                         </form>
                     @endif
 
-                    @if ($isRestaurantTemplate)
+                    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
                         <form method="POST" action="{{ route('pos.send-kitchen') }}" class="pos-send-kitchen-form mt-3">
                             @csrf
                             <button type="submit" class="block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
@@ -369,7 +367,7 @@
         </div>
     </div>
 
-    @if ($isRestaurantTemplate)
+    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
         <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/50 p-4">
             <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
                 <h3 class="text-base font-semibold text-[#172033]">Order type</h3>
@@ -487,6 +485,15 @@
             document.querySelectorAll('form[action*="cart/remove"]').forEach(function (form) {
                 form.classList.add('pos-remove-form');
                 form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
+            });
+
+            // Wire remove trigger buttons to their hidden remove forms
+            document.addEventListener('click', function (event) {
+                const btn = event.target.closest('.pos-remove-trigger');
+                if (!btn) return;
+                const card = btn.closest('.rounded-xl');
+                const form = card ? card.querySelector('.pos-remove-form') : null;
+                if (form) { event.preventDefault(); submitCartForm(form); }
             });
 
             // Convert add-to-cart forms to AJAX (restaurant popup handles via button click)
@@ -643,7 +650,7 @@
             });
 
             // Restaurant order-type popup before adding a product (only when cart is empty)
-            @if ($isRestaurantTemplate)
+            @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
             (function () {
                 const modal = document.getElementById('pos-order-type-modal');
                 if (!modal) return;
