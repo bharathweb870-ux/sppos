@@ -1,0 +1,50 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+@layer base {
+    html {
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        /* Clip stray horizontal overflow without creating a scroll container. */
+        overflow-x: clip;
+    }
+
+    /* Grid children shrink to the available width; wide tables scroll inside their wrapper. */
+    main .grid > * {
+        min-width: 0;
+    }
+
+    main .overflow-x-auto {
+        max-width: 100%;
+    }
+}
+
+/* Mobile usability: readable inputs and 44px touch targets. Desktop stays unchanged. */
+@media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']),
+    select,
+    textarea {
+        font-size: 16px;
+    }
+
+    main button,
+    main [role='button'],
+    [role='dialog'] button {
+        min-height: 44px;
+    }
+
+    [role='dialog'] button {
+        min-width: 44px;
+    }
+}

@@ -1,0 +1,187 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\PosTemplate;
+use Illuminate\Database\Seeder;
+
+class PosTemplateSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $templates = [
+            [
+                'key' => 'restaurant-pos',
+                'name' => 'Restaurant POS',
+                'description' => 'Table, waiter, order type, kitchen ticket and billing workflow.',
+                'layout_key' => 'restaurant_grid',
+                'default_modules' => ['restaurant'],
+                'default_attributes' => ['menu_category', 'modifiers', 'preparation_time'],
+                'default_units' => ['pcs', 'plate'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'cafe-pos',
+                'name' => 'Cafe POS',
+                'description' => 'Quick drink selection, customization and fast checkout.',
+                'layout_key' => 'quick_drinks',
+                'default_modules' => ['restaurant'],
+                'default_attributes' => ['size', 'temperature', 'milk_type', 'sugar_level', 'add_ons'],
+                'default_units' => ['cup', 'pcs'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'fast-food-pos',
+                'name' => 'Fast Food POS',
+                'description' => 'Quick order entry, combos, order queue and kitchen tickets.',
+                'layout_key' => 'quick_order',
+                'default_modules' => ['restaurant'],
+                'default_attributes' => ['meal_type', 'portion_size', 'spicy_level', 'add_ons'],
+                'default_units' => ['pcs', 'meal'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'food-production-pos',
+                'name' => 'Food Production POS',
+                'description' => 'Bakery and dessert production, recipes, batches and expiry.',
+                'layout_key' => 'production_orders',
+                'default_modules' => ['grocery'],
+                'default_attributes' => ['weight', 'size', 'flavour', 'layers', 'production_date', 'expiry_date'],
+                'default_units' => ['pcs', 'kg', 'g'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'batch_expiry',
+            ],
+            [
+                'key' => 'catering-pos',
+                'name' => 'Catering & Events POS',
+                'description' => 'Event bookings, guest count, menu packages and advance payments.',
+                'layout_key' => 'events_orders',
+                'default_modules' => [],
+                'default_attributes' => ['event_date', 'guest_count', 'menu_package'],
+                'default_units' => ['pax', 'pcs'],
+                'receipt_format' => 'a4',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'variant-retail-pos',
+                'name' => 'Variant-Based Retail POS',
+                'description' => 'Size, colour and variant-level stock for fashion and accessories.',
+                'layout_key' => 'variant_grid',
+                'default_modules' => ['clothing'],
+                'default_attributes' => ['brand', 'size', 'colour', 'material', 'style'],
+                'default_units' => ['pcs'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'variant',
+            ],
+            [
+                'key' => 'batch-retail-pos',
+                'name' => 'Batch & Expiry Retail POS',
+                'description' => 'Barcode checkout with batch and expiry tracking.',
+                'layout_key' => 'barcode_grid',
+                'default_modules' => ['grocery'],
+                'default_attributes' => ['brand', 'batch_number', 'expiry_date', 'weight'],
+                'default_units' => ['pcs', 'kg', 'g', 'l', 'ml'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'batch_expiry',
+            ],
+            [
+                'key' => 'barcode-retail-pos',
+                'name' => 'Barcode Retail POS',
+                'description' => 'Fast barcode and product search checkout.',
+                'layout_key' => 'barcode_grid',
+                'default_modules' => [],
+                'default_attributes' => ['brand', 'barcode'],
+                'default_units' => ['pcs', 'box', 'pack'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'serial-device-pos',
+                'name' => 'Serial / Device POS',
+                'description' => 'Serial number, IMEI, warranty and device sales.',
+                'layout_key' => 'serial_grid',
+                'default_modules' => ['mobile_shop'],
+                'default_attributes' => ['brand', 'model', 'storage', 'colour', 'serial_number', 'warranty'],
+                'default_units' => ['pcs'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'serial',
+            ],
+            [
+                'key' => 'jewellery-pos',
+                'name' => 'Jewellery POS',
+                'description' => 'Unique item, metal, purity, weight and making charge workflow.',
+                'layout_key' => 'item_serial',
+                'default_modules' => [],
+                'default_attributes' => ['metal_type', 'purity', 'gross_weight', 'net_weight', 'stone_weight', 'making_charge'],
+                'default_units' => ['pcs', 'g'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'serial',
+            ],
+            [
+                'key' => 'unit-hardware-pos',
+                'name' => 'Unit & Measurement POS',
+                'description' => 'Multiple units, dimensions, bulk quantities and unit conversion.',
+                'layout_key' => 'unit_grid',
+                'default_modules' => [],
+                'default_attributes' => ['dimensions', 'length', 'weight', 'grade'],
+                'default_units' => ['m', 'ft', 'sqft', 'kg', 'g', 'l', 'ml', 'cbm', 'bag', 'box', 'pcs', 'roll'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'unit_conversion',
+            ],
+            [
+                'key' => 'wholesale-pos',
+                'name' => 'Wholesale & Distribution POS',
+                'description' => 'Bulk pricing, customer price lists, credit and dispatch.',
+                'layout_key' => 'bulk_grid',
+                'default_modules' => [],
+                'default_attributes' => ['pack_size', 'minimum_order_quantity', 'price_tier'],
+                'default_units' => ['pcs', 'box', 'carton', 'pallet'],
+                'receipt_format' => 'a4',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'general-pos',
+                'name' => 'General POS',
+                'description' => 'Flexible category, product, purchasing and sales workflow.',
+                'layout_key' => 'standard_grid',
+                'default_modules' => [],
+                'default_attributes' => ['brand', 'barcode', 'unit'],
+                'default_units' => ['pcs', 'box', 'kg'],
+                'receipt_format' => '80mm',
+                'inventory_mode' => 'standard',
+            ],
+            [
+                'key' => 'service-pos',
+                'name' => 'Service & Job POS',
+                'description' => 'Service catalog, staff assignment, job status and service history.',
+                'layout_key' => 'service_jobs',
+                'default_modules' => [],
+                'default_attributes' => ['service_duration', 'staff_assignment', 'job_status'],
+                'default_units' => ['job', 'hour', 'pcs'],
+                'receipt_format' => 'a4',
+                'inventory_mode' => 'non_stock',
+            ],
+            [
+                'key' => 'rental-pos',
+                'name' => 'Rental Asset POS',
+                'description' => 'Rental period, availability, deposit and late fees.',
+                'layout_key' => 'rental_assets',
+                'default_modules' => [],
+                'default_attributes' => ['asset_number', 'rate_period', 'security_deposit'],
+                'default_units' => ['day', 'week', 'month'],
+                'receipt_format' => 'a4',
+                'inventory_mode' => 'rental',
+            ],
+        ];
+
+        foreach ($templates as $template) {
+            PosTemplate::query()->updateOrCreate(
+                ['key' => $template['key']],
+                array_merge($template, ['is_active' => true])
+            );
+        }
+    }
+}
