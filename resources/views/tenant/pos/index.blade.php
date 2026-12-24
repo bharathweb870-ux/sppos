@@ -277,7 +277,7 @@
                 </div>
 
                 <div class="shrink-0 border-t border-[#E1E7F0] p-4">
-                    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
+                    @if ($isRestaurantTemplate)
                         @php
                             $currentOrderType = session('pos_order_type', 'dine_in');
                             $currentTableId = session('pos_restaurant_table_id');
@@ -328,7 +328,7 @@
                         </form>
                     @endif
 
-                    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
+                    @if ($isRestaurantTemplate)
                         <form method="POST" action="{{ route('pos.send-kitchen') }}" class="pos-send-kitchen-form mt-3">
                             @csrf
                             <button type="submit" class="block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
@@ -367,7 +367,7 @@
         </div>
     </div>
 
-    @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
+    @if ($isRestaurantTemplate)
         <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/50 p-4">
             <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
                 <h3 class="text-base font-semibold text-[#172033]">Order type</h3>
@@ -650,7 +650,7 @@
             });
 
             // Restaurant order-type popup before adding a product (only when cart is empty)
-            @if ($isRestaurantTemplate && ($restaurantEnabled ?? false))
+            @if ($isRestaurantTemplate)
             (function () {
                 const modal = document.getElementById('pos-order-type-modal');
                 if (!modal) return;
