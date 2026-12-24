@@ -82,13 +82,15 @@
         }
         $todaySales = $todaySales ?? 0;
         $registerOpen = isset($registerSession) && $registerSession !== null;
-        if (! isset($registerSession) && isset($branch) && $branch && auth()->check()) {
-            $registerOpen = \App\Models\CashRegisterSession::query()
-                ->where('business_id', $branch->business_id)
-                ->where('branch_id', $branch->id)
-                ->where('user_id', auth()->id())
-                ->where('status', \App\Models\CashRegisterSession::STATUS_OPEN)
-                ->exists();
+        if (! isset($registerSession) && auth()->check()) {
+            $businessId = isset($branch) && $branch ? $branch->business_id : (isset($business) && $business ? $business->id : null);
+            if ($businessId !== null) {
+                $registerOpen = \App\Models\CashRegisterSession::query()
+                    ->where('business_id', $businessId)
+                    ->when(isset($branch) && $branch, fn ($q) => $q->where('branch_id', $branch->id))
+                    ->where('status', \App\Models\CashRegisterSession::STATUS_OPEN)
+                    ->exists();
+            }
         }
     @endphp
 

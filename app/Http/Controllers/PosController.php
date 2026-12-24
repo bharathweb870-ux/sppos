@@ -46,6 +46,18 @@ class PosController extends Controller
 
         $registerSession = $this->registers->openSessionFor((int) $business->id, $branch->id, $request->user()->id);
 
+        // Fall back to any open register session for this branch so the POS
+        // keeps working when a register is already open (e.g. by another user).
+        if ($registerSession === null) {
+            $registerSession = \App\Models\CashRegisterSession::query()
+                ->withoutGlobalScope('business')
+                ->where('business_id', (int) $business->id)
+                ->where('branch_id', $branch->id)
+                ->where('status', \App\Models\CashRegisterSession::STATUS_OPEN)
+                ->latest('id')
+                ->first();
+        }
+
         // Cashier POS users must open a register before they start selling.
         if ($context->isPosInterface() && $registerSession === null) {
             return redirect()->route('cash.index')
@@ -507,7 +519,17 @@ class PosController extends Controller
         $business = $context->business();
         $branch = $this->resolveBranch($context);
 
-        if ($context->isPosInterface() && $this->registers->openSessionFor((int) $business->id, $branch->id, $request->user()->id) === null) {
+        $openSession = $this->registers->openSessionFor((int) $business->id, $branch->id, $request->user()->id);
+        if ($openSession === null) {
+            $openSession = \App\Models\CashRegisterSession::query()
+                ->withoutGlobalScope('business')
+                ->where('business_id', (int) $business->id)
+                ->where('branch_id', $branch->id)
+                ->where('status', \App\Models\CashRegisterSession::STATUS_OPEN)
+                ->latest('id')
+                ->first();
+        }
+        if ($context->isPosInterface() && $openSession === null) {
             return redirect()->route('cash.index')
                 ->with('status', 'Open a cash register session before you start selling.');
         }
