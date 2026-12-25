@@ -64,6 +64,8 @@ class RestaurantOrderService
                     ->where('restaurant_table_id', $table->id)
                     ->whereNotIn('status', ['completed', 'cancelled', 'merged'])
                     ->whereNull('merged_into_order_id')
+                    ->whereNull('sale_id')
+                    ->where('bill_status', '!=', 'finalized')
                     ->exists();
                 if ($activeExists || $table->status === 'occupied') {
                     throw ValidationException::withMessages(['restaurant_table_id' => 'This table already has an active order. Transfer or merge the existing order first.']);

@@ -97,7 +97,7 @@ class PosController extends Controller
             ->pluck('quantity', 'product_id');
 
         $posTemplate = $this->templates->forBusiness($business);
-        $restaurantEnabled = $this->moduleAccess->allows($context, 'restaurant', 'view', $branch->id);
+        $restaurantEnabled = $this->moduleAccess->allowsBusinessModule($business, 'restaurant');
         $restaurantTables = [];
         if ($restaurantEnabled) {
             $restaurantTables = \App\Models\RestaurantTable::query()
@@ -198,7 +198,7 @@ class PosController extends Controller
         return redirect()->route('pos.index')->with('status', $product->name.' added to the cart.');
     }
 
-    public function addToCart(Request $request, TenantContext $context): RedirectResponse
+    public function addToCart(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeAction($context, 'sales.create');
 
@@ -212,6 +212,7 @@ class PosController extends Controller
             'modifiers.*' => ['integer'],
             'selling_unit_id' => ['nullable', 'integer'],
             'order_type' => ['nullable', 'string', 'in:dine_in,takeaway,delivery'],
+            'restaurant_table_id' => ['nullable', 'integer'],
         ]);
 
         $product = Product::query()
@@ -273,9 +274,12 @@ class PosController extends Controller
         if (! empty($data['order_type'])) {
             session(['pos_order_type' => $data['order_type']]);
         }
+        if (array_key_exists('restaurant_table_id', $data)) {
+            session(['pos_restaurant_table_id' => $data['restaurant_table_id']]);
+        }
 
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'cart' => $this->cart->computed()]);
+            return response()->json(['ok' => true, 'message' => $product->name.' added to cart.', 'cart' => $this->cart->computed()]);
         }
 
         return redirect()->route('pos.index');
@@ -346,6 +350,7 @@ class PosController extends Controller
 
         $this->cart->clear(true);
         $this->cart->regenerateKey();
+        session()->forget(['pos_order_type', 'pos_restaurant_table_id', 'pos_delivery_phone', 'pos_delivery_address', 'pos_delivery_charge', 'pos_pending_kitchen_order_id']);
 
         return redirect()->route('pos.index')->with('status', 'Cart cleared.');
     }
@@ -452,13 +457,21 @@ class PosController extends Controller
             'branch_id' => $branch->id,
             'user_id' => $request->user()->id,
             'customer_id' => $this->cart->customerId(),
-            'cart' => ['items' => $this->cart->items()],
+            'cart' => [
+                'items' => $this->cart->items(),
+                'order_type' => session('pos_order_type'),
+                'restaurant_table_id' => session('pos_restaurant_table_id'),
+                'delivery_phone' => session('pos_delivery_phone'),
+                'delivery_address' => session('pos_delivery_address'),
+                'delivery_charge' => session('pos_delivery_charge'),
+            ],
             'note' => $data['note'] ?? null,
         ]);
         $held->business_id = $context->businessId();
         $held->save();
 
         $this->cart->clear();
+        session()->forget(['pos_order_type', 'pos_restaurant_table_id', 'pos_delivery_phone', 'pos_delivery_address', 'pos_delivery_charge', 'pos_pending_kitchen_order_id']);
 
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'message' => 'Sale held.']);
@@ -505,6 +518,24 @@ class PosController extends Controller
         $this->cart->loadFromHeld($items, $customerId);
         session(['pos_branch_id' => $heldSale->branch_id]);
 
+        $heldCart = (array) ($heldSale->cart ?? []);
+        session()->forget(['pos_order_type', 'pos_restaurant_table_id', 'pos_delivery_phone', 'pos_delivery_address', 'pos_delivery_charge', 'pos_pending_kitchen_order_id']);
+        if (! empty($heldCart['order_type'])) {
+            session(['pos_order_type' => $heldCart['order_type']]);
+        }
+        if (! empty($heldCart['restaurant_table_id'])) {
+            session(['pos_restaurant_table_id' => $heldCart['restaurant_table_id']]);
+        }
+        if (! empty($heldCart['delivery_phone'])) {
+            session(['pos_delivery_phone' => $heldCart['delivery_phone']]);
+        }
+        if (! empty($heldCart['delivery_address'])) {
+            session(['pos_delivery_address' => $heldCart['delivery_address']]);
+        }
+        if (isset($heldCart['delivery_charge'])) {
+            session(['pos_delivery_charge' => $heldCart['delivery_charge']]);
+        }
+
         $heldSale->delete();
 
         return redirect()->route('pos.index')->with('status', 'Held sale resumed.');
@@ -534,7 +565,7 @@ class PosController extends Controller
                 ->with('status', 'Open a cash register session before you start selling.');
         }
 
-        $restaurantEnabled = $this->moduleAccess->allows($context, 'restaurant', 'view', $branch->id);
+        $restaurantEnabled = $this->moduleAccess->allowsBusinessModule($business, 'restaurant');
         $restaurantTables = [];
         if ($restaurantEnabled) {
             $restaurantTables = \App\Models\RestaurantTable::query()
@@ -556,108 +587,133 @@ class PosController extends Controller
         ]);
     }
 
-    public function sendToKitchen(Request $request, TenantContext $context): \Illuminate\Http\JsonResponse
+    public function sendToKitchen(Request $request, TenantContext $context, \App\Services\RestaurantOrderService $restaurantOrders): \Illuminate\Http\JsonResponse
     {
         $this->authorizeAction($context, 'sales.create');
         $business = $context->business();
-        if (! $this->moduleAccess->allows($context, 'restaurant', 'view')) {
-            return response()->json(['ok' => false, 'message' => 'Restaurant module is not available.'], 403);
+
+        // Same module check as the POS display: business type + module enabled + subscription.
+        if (! $this->moduleAccess->allowsBusinessModule($business, 'restaurant')) {
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'Restaurant module is not available.'], 403);
         }
 
         $branch = $this->resolveBranch($context);
         $computed = $this->cart->computed();
         if ($computed['lines'] === []) {
-            return response()->json(['ok' => false, 'message' => 'Cart is empty. Add a product first.'], 422);
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'Cart is empty. Add a product first.'], 422);
         }
 
         $orderType = (string) session('pos_order_type', 'dine_in');
+        if (! in_array($orderType, ['dine_in', 'takeaway', 'delivery'], true)) {
+            $orderType = 'dine_in';
+        }
         $tableId = session('pos_restaurant_table_id');
+        if ($orderType === 'dine_in' && empty($tableId)) {
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'Please select a table for Dine-in.'], 422);
+        }
+
         $deliveryPhone = session('pos_delivery_phone');
         $deliveryAddress = session('pos_delivery_address');
         $deliveryCharge = session('pos_delivery_charge', 0);
         $customer = $this->cart->customer();
 
         if ($orderType === 'delivery' && (trim((string) $deliveryPhone) === '' || trim((string) $deliveryAddress) === '')) {
-            return response()->json(['ok' => false, 'message' => 'Enter delivery phone and address.'], 422);
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'Enter delivery phone and address.'], 422);
         }
 
-        $pendingId = session('pos_pending_kitchen_order_id');
-        $order = null;
-        if ($pendingId !== null) {
-            $order = \App\Models\KitchenOrder::query()->withoutGlobalScope('business')
-                ->where('business_id', $business->id)->whereKey($pendingId)->first();
-            if ($order === null || $order->sale_id !== null || $order->bill_status === 'finalized') {
+        $lock = \Illuminate\Support\Facades\Cache::lock('pos-kot-'.$business->id.'-'.$request->session()->getId(), 15);
+        if (! $lock->get()) {
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'KOT creation is already in progress.'], 429);
+        }
+
+        try {
+            $result = \Illuminate\Support\Facades\DB::transaction(function () use ($context, $request, $business, $branch, $computed, $orderType, $tableId, $deliveryPhone, $deliveryAddress, $deliveryCharge, $customer, $restaurantOrders) {
                 $order = null;
-            }
-        }
-
-        $items = collect($computed['lines'])->map(fn ($l) => [
-            'product_id' => $l['product_id'],
-            'name' => $l['name'],
-            'quantity' => $l['quantity'],
-            'unit' => $l['unit'],
-            'modifiers' => $l['modifiers'] ?? [],
-            'notes' => null,
-        ])->all();
-
-        if ($order === null) {
-            $restaurantTableId = null;
-            if ($orderType === 'dine_in' && $tableId) {
-                $table = \App\Models\RestaurantTable::query()->withoutGlobalScope('business')
-                    ->where('business_id', $business->id)->where('branch_id', $branch->id)->whereKey($tableId)->first();
-                if ($table !== null) {
-                    $table->status = 'occupied';
-                    $table->save();
-                    $restaurantTableId = $table->id;
+                $pendingId = session('pos_pending_kitchen_order_id');
+                if ($pendingId !== null) {
+                    $order = \App\Models\KitchenOrder::query()->withoutGlobalScope('business')
+                        ->where('business_id', $business->id)->whereKey($pendingId)->lockForUpdate()->first();
+                    if ($order === null || $order->sale_id !== null || $order->bill_status === 'finalized') {
+                        $order = null;
+                    }
                 }
-            }
 
-            $order = new \App\Models\KitchenOrder([
-                'branch_id' => $branch->id,
-                'restaurant_table_id' => $restaurantTableId,
-                'status' => 'pending',
-                'order_type' => $orderType,
-                'waiter_id' => $request->user()->id,
-                'customer_id' => $customer?->id,
-                'customer_name' => $customer?->name,
-                'customer_phone' => $deliveryPhone ?: $customer?->mobile,
-                'delivery_address' => $deliveryAddress,
-                'delivery_fee' => number_format((float) $deliveryCharge, 2, '.', ''),
-                'items' => $items,
-                'notes' => trim(implode(' | ', array_filter([
-                    collect($computed['lines'])->map(fn ($l) => $l['name'].' x '.$l['quantity'])->implode(', '),
-                    $request->input('note'),
-                ]))),
-                'bill_status' => 'open',
-                'subtotal' => number_format($computed['subtotal'], 2, '.', ''),
-                'discount_total' => number_format($computed['discount_total'], 2, '.', ''),
-                'tax_total' => number_format($computed['tax_total'], 2, '.', ''),
-                'total' => number_format($computed['total'], 2, '.', ''),
-            ]);
-            $order->business_id = $business->id;
-            $order->order_number = app(\App\Services\InvoiceNumberService::class)->next((int) $business->id, 'restaurant_order', 'ORD');
-            $order->save();
-        } else {
-            $order->items = $items;
-            $order->subtotal = number_format($computed['subtotal'], 2, '.', '');
-            $order->discount_total = number_format($computed['discount_total'], 2, '.', '');
-            $order->tax_total = number_format($computed['tax_total'], 2, '.', '');
-            $order->total = number_format($computed['total'], 2, '.', '');
-            $order->order_type = $orderType;
-            $order->delivery_fee = number_format((float) $deliveryCharge, 2, '.', '');
-            $order->save();
+                if ($order === null) {
+                    $order = $restaurantOrders->createOrder($context, $request->user(), [
+                        'branch_id' => $branch->id,
+                        'order_type' => $orderType,
+                        'restaurant_table_id' => $orderType === 'dine_in' ? (int) $tableId : null,
+                        'customer_id' => $customer?->id,
+                        'customer_name' => $customer?->name,
+                        'customer_phone' => $deliveryPhone ?: $customer?->mobile,
+                        'delivery_address' => $deliveryAddress,
+                        'delivery_fee' => $deliveryCharge,
+                        'notes' => $request->input('note'),
+                    ]);
+                }
+
+                // Idempotency: skip cart lines that already exist on this pending order.
+                $existing = $order->orderItems()->where('kitchen_status', '!=', 'cancelled')->get();
+                $used = [];
+                foreach ($existing as $item) {
+                    $modIds = collect($item->modifiers ?? [])->pluck('option_id')->filter()->map(fn ($id) => (int) $id)->sort()->values()->implode(',');
+                    $used[] = $item->product_id.'|'.number_format((float) $item->quantity, 3, '.', '').'|'.$modIds;
+                }
+
+                foreach ($computed['lines'] as $line) {
+                    $modifierIds = collect($line['modifiers'] ?? [])->pluck('option_id')->filter()->map(fn ($id) => (int) $id)->values()->all();
+                    sort($modifierIds);
+                    $signature = $line['product_id'].'|'.number_format((float) $line['quantity'], 3, '.', '').'|'.implode(',', $modifierIds);
+                    $idx = array_search($signature, $used, true);
+                    if ($idx !== false) {
+                        unset($used[$idx]);
+                        continue;
+                    }
+                    $restaurantOrders->addItem($context, $order, $request->user(), [
+                        'product_id' => $line['product_id'],
+                        'quantity' => $line['quantity'],
+                        'modifiers' => $modifierIds,
+                        'notes' => null,
+                    ]);
+                }
+
+                try {
+                    $ticket = $restaurantOrders->sendKitchen($context, $order->fresh(), $request->user());
+                } catch (\Illuminate\Validation\ValidationException $e) {
+                    $existingTicket = $order->tickets()->latest('id')->first();
+                    if ($existingTicket === null) {
+                        throw $e;
+                    }
+                    $ticket = $existingTicket;
+                }
+
+                return ['order' => $order->fresh(), 'ticket' => $ticket];
+            });
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $message = collect($e->errors())->flatten()->first() ?: 'Unable to create KOT. Please try again.';
+            return response()->json(['success' => false, 'ok' => false, 'message' => $message, 'errors' => $e->errors()], 422);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('POS KOT failed', ['business_id' => $business->id, 'error' => $e->getMessage()]);
+            return response()->json(['success' => false, 'ok' => false, 'message' => 'Unable to create KOT. Please try again.'], 500);
+        } finally {
+            optional($lock)->release();
         }
 
-        session(['pos_pending_kitchen_order_id' => $order->id]);
+        $order = $result['order'];
+        $ticket = $result['ticket'];
+        session(['pos_pending_kitchen_order_id' => $order->id, 'pos_last_kitchen_order_id' => $order->id]);
 
         return response()->json([
+            'success' => true,
             'ok' => true,
+            'message' => 'KOT created successfully: '.$ticket->ticket_number,
             'kitchen_order_id' => $order->id,
+            'kitchen_ticket_id' => $ticket->id,
+            'ticket_number' => $ticket->ticket_number,
             'order_number' => $order->order_number,
-            'kot_url' => route('restaurant.orders.kot', $order->id),
+            'kot_url' => route('restaurant.orders.kot', ['order' => $order->id, 'ticket' => $ticket->id]),
         ]);
     }
-
     public function checkout(Request $request, TenantContext $context, CheckoutService $checkout): RedirectResponse
     {
         $this->authorizeAction($context, 'sales.create');
@@ -692,6 +748,7 @@ class PosController extends Controller
         );
 
         $this->cart->clear();
+        session()->forget(['pos_order_type', 'pos_restaurant_table_id', 'pos_delivery_phone', 'pos_delivery_address', 'pos_delivery_charge', 'pos_pending_kitchen_order_id']);
 
         if ($sale->kitchen_order_id !== null) {
             session(['pos_last_kitchen_order_id' => $sale->kitchen_order_id]);

@@ -367,7 +367,8 @@ class RestaurantController extends Controller
     public function kot(Request $request, KitchenOrder $order)
     {
         $this->access->authorizeRecord($this->context, $order->business_id, $order->branch_id);
-        $this->access->authorize($this->context, 'restaurant.orders.view', $order->branch_id, ['restaurant.view', 'restaurant.manage']);
+        // POS cashiers (sales.create) with the restaurant module enabled can print KOT.
+        $this->access->authorize($this->context, 'restaurant.orders.view', $order->branch_id, ['restaurant.view', 'restaurant.manage', 'sales.create']);
 
         $width = (int) $request->query('width', 80);
         if (! in_array($width, [58, 80], true)) {

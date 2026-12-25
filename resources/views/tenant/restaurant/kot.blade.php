@@ -78,7 +78,9 @@
 
         <div class="line"></div>
 
-        <div class="meta"><span>{{ $ticket?->ticket_number ?? ($order->order_number ?: 'KOT #'.$order->id) }}</span><span>{{ $order->created_at?->format('Y-m-d H:i') }}</span></div>
+        <div class="meta"><span>KOT #</span><span>{{ $ticket?->ticket_number ?? ($order->order_number ?: 'KOT #'.$order->id) }}</span></div>
+        <div class="meta"><span>Order #</span><span>{{ $order->order_number ?: '#'.$order->id }}</span></div>
+        <div class="meta"><span>Date</span><span>{{ $order->created_at?->format('Y-m-d H:i') }}</span></div>
         @if ($order->sale)
             <div class="meta"><span>Invoice</span><span>{{ $order->sale->invoice_number }}</span></div>
         @endif

@@ -279,40 +279,23 @@
                 <div class="shrink-0 border-t border-[#E1E7F0] p-4">
                     @if ($isRestaurantTemplate)
                         @php
+                            $orderTypeChosen = session()->has('pos_order_type') && in_array(session('pos_order_type'), ['dine_in', 'takeaway', 'delivery'], true);
                             $currentOrderType = session('pos_order_type', 'dine_in');
                             $currentTableId = session('pos_restaurant_table_id');
-                            $deliveryPhone = session('pos_delivery_phone');
-                            $deliveryAddress = session('pos_delivery_address');
-                            $deliveryCharge = session('pos_delivery_charge', 0);
+                            $currentTable = collect($restaurantTables)->firstWhere('id', (int) $currentTableId);
+                            $orderTypeLabels = ['dine_in' => 'Dine-in', 'takeaway' => 'Takeaway', 'delivery' => 'Delivery'];
                         @endphp
-                        <form method="POST" action="{{ route('pos.order-details') }}" class="pos-order-details-form mb-3 space-y-2 rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] p-3">
-                            @csrf
-                            <div class="grid gap-2 sm:grid-cols-2">
-                                <div>
-                                    <label class="block text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Order type</label>
-                                    <select name="order_type" class="mt-1 w-full rounded-lg border border-[#E1E7F0] bg-white px-2 py-1.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                                        <option value="dine_in" @selected($currentOrderType === 'dine_in')>Dine in</option>
-                                        <option value="takeaway" @selected($currentOrderType === 'takeaway')>Takeaway</option>
-                                        <option value="delivery" @selected($currentOrderType === 'delivery')>Delivery</option>
-                                    </select>
-                                </div>
-                                <div data-table-field>
-                                    <label class="block text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Table</label>
-                                    <select name="restaurant_table_id" class="mt-1 w-full rounded-lg border border-[#E1E7F0] bg-white px-2 py-1.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                                        <option value="">No table</option>
-                                        @foreach ($restaurantTables as $table)
-                                            <option value="{{ $table->id }}" @selected((string) $currentTableId === (string) $table->id)>{{ $table->name }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
+                        @if (count($cart['lines']) > 0 && $orderTypeChosen)
+                            <div class="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] px-3 py-2 text-sm">
+                                <span class="font-medium text-[#172033]">
+                                    {{ $orderTypeLabels[$currentOrderType] ?? 'Dine-in' }}
+                                    @if ($currentOrderType === 'dine_in' && $currentTable)
+                                        &middot; {{ $currentTable->name }}
+                                    @endif
+                                </span>
+                                <button type="button" data-open-order-type class="min-h-[36px] text-xs font-semibold text-[#1769E8] hover:underline">Change</button>
                             </div>
-                            <div data-delivery-fields class="{{ $currentOrderType === 'delivery' ? '' : 'hidden' }} grid gap-2">
-                                <input name="delivery_phone" type="text" value="{{ $deliveryPhone }}" placeholder="Delivery phone" maxlength="30" class="rounded-lg border border-[#E1E7F0] bg-white px-2 py-1.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                                <input name="delivery_address" type="text" value="{{ $deliveryAddress }}" placeholder="Delivery address" maxlength="500" class="rounded-lg border border-[#E1E7F0] bg-white px-2 py-1.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                                <input name="delivery_charge" type="number" step="0.01" min="0" value="{{ $deliveryCharge }}" placeholder="Delivery charge" class="rounded-lg border border-[#E1E7F0] bg-white px-2 py-1.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                            </div>
-                        </form>
-                    @endif
+                        @endif                    @endif
                     <dl class="space-y-1.5 text-sm">
                         <div class="flex justify-between text-[#667085]"><dt>Subtotal</dt><dd>{{ number_format($cart['subtotal'], 2) }}</dd></div>
                         <div class="flex justify-between text-[#667085]"><dt>Discount</dt><dd>-{{ number_format($cart['discount_total'], 2) }}</dd></div>
@@ -336,12 +319,10 @@
                             </button>
                         </form>
                         @php($kotId = session('pos_pending_kitchen_order_id') ?: session('pos_last_kitchen_order_id'))
-                        @if ($kotId)
-                            <a href="{{ route('restaurant.orders.kot', $kotId) }}" target="_blank"
-                               class="mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
-                                Print KOT
-                            </a>
-                        @endif
+                        <a id="pos-print-kot" href="{{ $kotId ? route('restaurant.orders.kot', $kotId) : '#' }}" target="_blank" rel="noopener"
+                           class="mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50 {{ $kotId ? '' : 'hidden' }}">
+                            Print KOT
+                        </a>
                     @elseif (session('pos_last_kitchen_order_id'))
                         <a href="{{ route('restaurant.orders.kot', session('pos_last_kitchen_order_id')) }}" target="_blank"
                            class="mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
@@ -368,16 +349,57 @@
     </div>
 
     @if ($isRestaurantTemplate)
-        <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/50 p-4">
+        <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-order-type-title">
             <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-                <h3 class="text-base font-semibold text-[#172033]">Order type</h3>
-                <p class="mt-1 text-sm text-[#667085]">Choose how this order will be served.</p>
+                <h3 id="pos-order-type-title" class="text-base font-semibold text-[#172033]">How will this order be served?</h3>
+                <p class="mt-1 text-sm text-[#667085]">Choose an order type to start the order.</p>
                 <div class="mt-4 grid gap-2">
-                    <button type="button" data-order-type="dine_in" class="min-h-[44px] rounded-xl bg-[#1769E8] px-4 text-sm font-semibold text-white hover:bg-blue-700">Dine in</button>
-                    <button type="button" data-order-type="takeaway" class="min-h-[44px] rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">Takeaway</button>
-                    <button type="button" data-order-type="delivery" class="min-h-[44px] rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">Delivery</button>
+                    <button type="button" data-order-type="dine_in" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#1769E8] px-4 text-sm font-semibold text-white hover:bg-blue-700">
+                        <span aria-hidden="true">&#127869;</span> Dine-in
+                    </button>
+                    <button type="button" data-order-type="takeaway" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">
+                        <span aria-hidden="true">&#128717;</span> Takeaway
+                    </button>
+                    <button type="button" data-order-type="delivery" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">
+                        <span aria-hidden="true">&#128666;</span> Delivery
+                    </button>
                 </div>
-                <button type="button" id="pos-order-type-cancel" class="mt-3 w-full text-sm text-[#667085] hover:underline">Cancel</button>
+                <button type="button" data-close-modal class="mt-3 min-h-[44px] w-full text-sm text-[#667085] hover:underline">Cancel</button>
+            </div>
+        </div>
+
+        <div id="pos-table-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-table-title">
+            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+                <div class="flex items-center justify-between">
+                    <h3 id="pos-table-title" class="text-base font-semibold text-[#172033]">Select a table</h3>
+                    <button type="button" data-close-modal class="text-sm text-[#667085] hover:underline">Cancel</button>
+                </div>
+                <p class="mt-1 text-sm text-[#667085]">Dine-in orders need a table.</p>
+                <div class="mt-4 grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
+                    @forelse ($restaurantTables as $table)
+                        <button type="button" data-table-id="{{ $table->id }}" data-table-name="{{ $table->name }}"
+                                class="min-h-[52px] rounded-xl border border-[#E1E7F0] bg-white px-2 py-2 text-sm font-semibold text-[#172033] hover:border-[#1769E8] hover:bg-blue-50">
+                            {{ $table->name }}
+                        </button>
+                    @empty
+                        <p class="col-span-full rounded-xl border border-dashed border-[#E1E7F0] p-4 text-center text-sm text-[#667085]">No tables are set up for this branch.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+
+        <div id="pos-delivery-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-delivery-title">
+            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+                <div class="flex items-center justify-between">
+                    <h3 id="pos-delivery-title" class="text-base font-semibold text-[#172033]">Delivery details</h3>
+                    <button type="button" data-close-modal class="text-sm text-[#667085] hover:underline">Cancel</button>
+                </div>
+                <div class="mt-4 grid gap-2">
+                    <input id="pos-delivery-phone" type="text" maxlength="30" placeholder="Phone number" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
+                    <input id="pos-delivery-address" type="text" maxlength="500" placeholder="Delivery address" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
+                    <input id="pos-delivery-charge" type="number" step="0.01" min="0" placeholder="Delivery charge (optional)" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
+                </div>
+                <button type="button" id="pos-delivery-confirm" class="mt-4 min-h-[48px] w-full rounded-xl bg-[#1769E8] px-4 text-sm font-semibold text-white hover:bg-blue-700">Continue</button>
             </div>
         </div>
     @endif
@@ -517,51 +539,74 @@
                 form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
             });
 
-            // Send to Kitchen / Create KOT (AJAX)
-            document.querySelectorAll('.pos-send-kitchen-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) {
-                    e.preventDefault();
-                    const btn = form.querySelector('button[type="submit"]');
-                    if (btn) btn.disabled = true;
-                    const fd = new FormData(form);
-                    fetch(form.action, {
-                        method: 'POST',
-                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
-                        body: fd,
-                    }).then(function (res) { return res.json(); }).then(function (data) {
-                        if (data && data.ok) {
-                            window.open(data.kot_url, '_blank');
-                            refreshCart();
-                        } else {
-                            alert((data && data.message) ? data.message : 'Could not send to kitchen.');
-                        }
-                    }).catch(function () { window.location.reload(); })
-                    .finally(function () { if (btn) btn.disabled = false; });
+            // Send to Kitchen / Create KOT (AJAX, delegated so it survives cart refresh)
+            function showPosMessage(message, isError) {
+                let box = document.getElementById('pos-message');
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'pos-message';
+                    box.setAttribute('role', 'status');
+                    box.className = 'fixed left-1/2 top-4 z-[120] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg';
+                    document.body.appendChild(box);
+                }
+                box.textContent = message;
+                box.className = 'fixed left-1/2 top-4 z-[120] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg ' + (isError ? 'bg-red-600 text-white' : 'bg-green-600 text-white');
+                box.classList.remove('hidden');
+                clearTimeout(window.__posMsgTimer);
+                window.__posMsgTimer = setTimeout(function () { box.classList.add('hidden'); }, 3500);
+            }
+
+            function showPrintKot(kotUrl) {
+                let link = document.getElementById('pos-print-kot');
+                if (!link) {
+                    const anchor = document.createElement('a');
+                    anchor.id = 'pos-print-kot';
+                    anchor.target = '_blank';
+                    anchor.rel = 'noopener';
+                    anchor.textContent = 'Print KOT';
+                    anchor.className = 'mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50';
+                    const pay = document.querySelector('a[href$="/pos/payment"]');
+                    if (pay && pay.parentNode) pay.parentNode.insertBefore(anchor, pay);
+                    else document.getElementById('pos-cart')?.appendChild(anchor);
+                    link = anchor;
+                }
+                link.href = kotUrl;
+                link.classList.remove('hidden');
+            }
+
+            document.addEventListener('submit', function (e) {
+                const form = e.target.closest('.pos-send-kitchen-form');
+                if (!form) return;
+                e.preventDefault();
+                if (form.dataset.submitting === '1') return;
+                form.dataset.submitting = '1';
+                const btn = form.querySelector('button[type="submit"]');
+                const original = btn ? btn.textContent : '';
+                if (btn) { btn.disabled = true; btn.textContent = 'Sending to kitchen...'; }
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+                    body: new FormData(form),
+                }).then(function (res) {
+                    return res.json().catch(function () { return { ok: false, message: 'Unable to create KOT. Please try again.' }; });
+                }).then(function (data) {
+                    if (data && data.ok && data.kot_url) {
+                        showPrintKot(data.kot_url);
+                        showPosMessage(data.message || 'Kitchen order sent successfully.', false);
+                        refreshCart();
+                    } else {
+                        showPosMessage((data && data.message) ? data.message : 'Unable to create KOT. Please try again.', true);
+                    }
+                }).catch(function () {
+                    showPosMessage('Unable to create KOT. Please try again.', true);
+                }).finally(function () {
+                    form.dataset.submitting = '';
+                    if (btn) { btn.disabled = false; btn.textContent = original; }
                 });
             });
 
-            // Restaurant order details form (table + delivery) auto-save via AJAX
-            document.querySelectorAll('.pos-order-details-form').forEach(function (form) {
-                function toggleFields() {
-                    const type = form.querySelector('select[name="order_type"]')?.value;
-                    const tableField = form.querySelector('[data-table-field]');
-                    const deliveryFields = form.querySelector('[data-delivery-fields]');
-                    if (tableField) tableField.classList.toggle('hidden', type !== 'dine_in');
-                    if (deliveryFields) deliveryFields.classList.toggle('hidden', type !== 'delivery');
-                }
-                toggleFields();
-                form.querySelectorAll('select, input').forEach(function (el) {
-                    el.addEventListener('change', function () {
-                        toggleFields();
-                        const fd = new FormData(form);
-                        fetch(form.action, {
-                            method: 'POST',
-                            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
-                            body: fd,
-                        }).catch(function () { /* ignore */ });
-                    });
-                });
-            });
+            // Order type and table are chosen in the popup when the first product is added.
+
 
             // AJAX product search + category filter
             async function reloadGrid(url) {
@@ -649,63 +694,156 @@
                 }
             });
 
-            // Restaurant order-type popup before adding a product (only when cart is empty)
+            // Restaurant order flow: ask order type when the first product is added,
+            // ask a table only for Dine-in, then remember the choice for the whole order.
             @if ($isRestaurantTemplate)
             (function () {
-                const modal = document.getElementById('pos-order-type-modal');
-                if (!modal) return;
-                let pendingForm = null;
-                let chosenType = window.sessionStorage.getItem('pos_order_type_choice') || '';
+                const state = {
+                    chosenType: @json($orderTypeChosen ? $currentOrderType : ''),
+                    tableId: @json($currentTableId),
+                    tableName: @json($currentTable ? $currentTable->name : ''),
+                    phone: @json(session('pos_delivery_phone')),
+                    address: @json(session('pos_delivery_address')),
+                    charge: @json(session('pos_delivery_charge', 0)),
+                };
 
+                const typeModal = document.getElementById('pos-order-type-modal');
+                const tableModal = document.getElementById('pos-table-modal');
+                const deliveryModal = document.getElementById('pos-delivery-modal');
+                let pendingForm = null;
+
+                function hideModal(modal) {
+                    if (!modal) return;
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                }
+                function showModal(modal) {
+                    if (!modal) return;
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                }
+                function closeAll() {
+                    hideModal(typeModal);
+                    hideModal(tableModal);
+                    hideModal(deliveryModal);
+                }
                 function cartIsEmpty() {
                     const h2 = document.querySelector('#pos-cart h2');
                     return !!h2 && /Cart \(0\)/.test((h2.textContent || '').trim());
                 }
 
-                document.querySelectorAll('.pos-add-form button[type="submit"]').forEach(function (btn) {
-                    btn.addEventListener('click', function (e) {
-                        const form = btn.closest('form');
+                async function applyOrderDetails() {
+                    try {
+                        const fd = new FormData();
+                        fd.append('_token', csrfToken());
+                        fd.append('order_type', state.chosenType || 'dine_in');
+                        fd.append('restaurant_table_id', state.tableId || '');
+                        fd.append('delivery_phone', state.phone || '');
+                        fd.append('delivery_address', state.address || '');
+                        fd.append('delivery_charge', state.charge || 0);
+                        await fetch('{{ route('pos.order-details') }}', {
+                            method: 'POST',
+                            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+                            body: fd,
+                        });
+                    } catch (e) { /* server validates again on KOT/checkout */ }
+                }
+
+                async function submitPending() {
+                    const form = pendingForm;
+                    pendingForm = null;
+                    if (!form) return;
+                    const typeInput = form.querySelector('[data-order-type-input]');
+                    if (typeInput) typeInput.value = state.chosenType;
+                    let tableInput = form.querySelector('[data-table-id-input]');
+                    if (!tableInput) {
+                        tableInput = document.createElement('input');
+                        tableInput.type = 'hidden';
+                        tableInput.name = 'restaurant_table_id';
+                        tableInput.setAttribute('data-table-id-input', '');
+                        form.appendChild(tableInput);
+                    }
+                    tableInput.value = state.tableId || '';
+                    await applyOrderDetails();
+                    await submitCartForm(form);
+                    rebindCartHandlers();
+                }
+
+                document.addEventListener('click', function (e) {
+                    const addBtn = e.target.closest('.pos-add-form button[type="submit"]');
+                    if (addBtn) {
+                        const form = addBtn.closest('form');
                         if (!form) return;
-                        if (chosenType !== '' || !cartIsEmpty()) {
-                            const input = form.querySelector('[data-order-type-input]');
-                            if (input && chosenType !== '') input.value = chosenType;
+                        if (state.chosenType !== '' || !cartIsEmpty()) {
+                            // Order already has a type (or cart has items): add directly.
+                            const typeInput = form.querySelector('[data-order-type-input]');
+                            if (typeInput && state.chosenType !== '') typeInput.value = state.chosenType;
                             return;
                         }
                         e.preventDefault();
                         e.stopImmediatePropagation();
                         pendingForm = form;
-                        modal.style.display = 'flex';
-                        modal.classList.remove('hidden');
-                        modal.classList.add('flex');
-                    }, true);
+                        showModal(typeModal);
+                        return;
+                    }
+                    const openBtn = e.target.closest('[data-open-order-type]');
+                    if (openBtn) {
+                        pendingForm = null;
+                        showModal(typeModal);
+                        return;
+                    }
+                    if (e.target.closest('[data-close-modal]')) {
+                        // Cancel keeps the cart intact and adds nothing.
+                        pendingForm = null;
+                        closeAll();
+                    }
+                }, true);
+
+                typeModal?.addEventListener('click', function (e) {
+                    const btn = e.target.closest('[data-order-type]');
+                    if (!btn) return;
+                    state.chosenType = btn.getAttribute('data-order-type') || 'dine_in';
+                    hideModal(typeModal);
+                    if (state.chosenType === 'dine_in') {
+                        showModal(tableModal);
+                    } else if (state.chosenType === 'delivery') {
+                        showModal(deliveryModal);
+                    } else {
+                        submitPending();
+                    }
                 });
 
-                modal.querySelectorAll('[data-order-type]').forEach(function (btn) {
-                    btn.addEventListener('click', function () {
-                        chosenType = btn.getAttribute('data-order-type') || '';
-                        window.sessionStorage.setItem('pos_order_type_choice', chosenType);
-                        modal.classList.add('hidden');
-                        modal.classList.remove('flex');
-                        if (pendingForm) {
-                            const input = pendingForm.querySelector('[data-order-type-input]');
-                            if (input) input.value = chosenType;
-                            if (typeof submitCartForm === 'function') {
-                                submitCartForm(pendingForm);
-                            } else {
-                                pendingForm.submit();
-                            }
-                            pendingForm = null;
-                        }
-                    });
+                tableModal?.addEventListener('click', function (e) {
+                    const btn = e.target.closest('[data-table-id]');
+                    if (!btn) return;
+                    state.tableId = btn.getAttribute('data-table-id');
+                    state.tableName = btn.getAttribute('data-table-name') || '';
+                    hideModal(tableModal);
+                    submitPending();
                 });
 
-                document.getElementById('pos-order-type-cancel')?.addEventListener('click', function () {
-                    modal.classList.add('hidden');
-                    modal.classList.remove('flex');
-                    pendingForm = null;
+                document.getElementById('pos-delivery-confirm')?.addEventListener('click', function () {
+                    const phone = document.getElementById('pos-delivery-phone')?.value.trim() || '';
+                    const address = document.getElementById('pos-delivery-address')?.value.trim() || '';
+                    if (phone === '' || address === '') {
+                        showPosMessage('Enter delivery phone and address.', true);
+                        return;
+                    }
+                    state.phone = phone;
+                    state.address = address;
+                    state.charge = document.getElementById('pos-delivery-charge')?.value || 0;
+                    hideModal(deliveryModal);
+                    submitPending();
                 });
-            })();
-            @endif
+
+                // Escape closes the popup without touching the cart.
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') {
+                        pendingForm = null;
+                        closeAll();
+                    }
+                });
+            })();            @endif
 
         })();
     </script>
