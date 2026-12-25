@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends(app(\App\Tenancy\TenantContext::class)->isPosInterface() || session('pos_mode', false) ? 'layouts.pos' : 'layouts.app')
 
 @section('title', 'Modifiers')
 

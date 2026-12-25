@@ -41,10 +41,7 @@ class RestaurantOrderService
 
         $order = DB::transaction(function () use ($businessId, $branchId, $orderType, $tableId, $data, $user, $context) {
             $table = null;
-            if ($orderType === 'dine_in') {
-                if (! $tableId) {
-                    throw ValidationException::withMessages(['restaurant_table_id' => 'Select an available table for a dine-in order.']);
-                }
+            if ($orderType === 'dine_in' && $tableId) {
                 $table = RestaurantTable::query()
                     ->withoutGlobalScope('business')
                     ->where('business_id', $businessId)

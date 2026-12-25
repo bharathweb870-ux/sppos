@@ -6,6 +6,7 @@
     @php
         $template = $posTemplate ?? ['name' => 'General POS', 'layout_key' => 'standard_grid', 'inventory_mode' => 'standard', 'is_fallback' => false];
         $layoutKey = $template['layout_key'] ?? 'standard_grid';
+        $isRestaurantTemplate = in_array($layoutKey, ['restaurant_grid', 'quick_drinks', 'quick_order', 'production_orders', 'events_orders'], true);
         $notePlaceholder = match (true) {
             ($restaurantEnabled ?? false) => 'Kitchen / order note (optional)',
             $layoutKey === 'bulk_grid' => 'Wholesale reference / dispatch note (optional)',
@@ -13,128 +14,200 @@
             $layoutKey === 'rental_assets' => 'Rental period / asset note (optional)',
             default => 'Sale note (optional)',
         };
+        $sessionOrderType = session('pos_order_type', 'dine_in');
+        $sessionTableId = session('pos_restaurant_table_id');
+        $orderTypeLabels = ['dine_in' => 'Dine in', 'takeaway' => 'Takeaway', 'delivery' => 'Delivery'];
     @endphp
-    <div class="mx-auto w-full max-w-3xl space-y-4">
+    <div class="kd-pos mx-auto flex w-full max-w-6xl flex-col gap-3 pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-0" data-pos-layout="{{ $layoutKey }}" data-pos-flow="{{ $isRestaurantTemplate ? 'food-beverage' : 'retail' }}">
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <h1 class="text-xl font-semibold text-slate-900 sm:text-2xl">Payment</h1>
             <div class="flex items-center gap-2">
-                <span class="rounded-full bg-[#0D1B6F] px-3 py-1 text-xs font-semibold text-white">POS template: {{ $template['name'] }}</span>
-                <a href="{{ route('pos.index') }}" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Back to POS</a>
+                <a href="{{ route('pos.index') }}" class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-kd-primary shadow-sm ring-1 ring-kd-outline/25 transition hover:bg-kd-surface-low" aria-label="Back to POS">
+                    <span class="material-symbols-outlined">arrow_back</span>
+                </a>
+                <div>
+                    <h1 class="text-xl font-extrabold text-kd-on-surface sm:text-2xl">Payment</h1>
+                    <p class="text-xs text-kd-secondary-text">{{ $business->name }} &middot; {{ $branch->name ?? '' }}</p>
+                </div>
             </div>
+            <span class="rounded-full bg-kd-primary-soft/15 px-3 py-1 text-xs font-bold text-kd-primary">POS template: {{ $template['name'] }}</span>
         </div>
 
         @if ($cart['lines'] === [])
-            <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-                The cart is empty.
+            <div class="rounded-2xl border border-dashed border-kd-outline/40 bg-white p-8 text-center">
+                <span class="material-symbols-outlined text-[36px] text-kd-secondary-text/50">shopping_cart</span>
+                <p class="mt-1 text-sm font-semibold text-kd-secondary-text">The cart is empty.</p>
+                <a href="{{ route('pos.index') }}" class="mt-4 inline-flex items-center gap-1 rounded-full bg-kd-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90">Back to POS</a>
             </div>
         @else
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 class="text-base font-semibold text-slate-900">Order summary</h2>
-                <p class="mt-1 text-sm text-slate-500">Customer: {{ $customer?->name ?? 'Walk-in customer' }}</p>
+            <div class="grid gap-3 lg:grid-cols-12">
+                {{-- Order summary: below the payment form on mobile, left column on desktop. --}}
+                <section class="order-2 flex flex-col gap-3 lg:order-1 lg:col-span-5 xl:col-span-4">
+                    <div class="rounded-2xl border border-kd-outline/25 bg-kd-surface-low p-4">
+                        <div class="kd-ticket rounded-t-xl bg-white p-4 shadow-sm">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <h2 class="text-lg font-extrabold text-kd-on-surface">Order Summary</h2>
+                                    <p class="text-sm text-kd-secondary-text">{{ $customer?->name ?? 'Walk-in customer' }}</p>
+                                </div>
+                                @if (($restaurantEnabled ?? false))
+                                    <span class="rounded-full bg-kd-primary-soft/15 px-2.5 py-1 text-xs font-bold text-kd-primary">{{ $orderTypeLabels[$sessionOrderType] ?? 'Dine in' }}</span>
+                                @endif
+                            </div>
 
-                <div class="mt-3 space-y-2">
-                    @foreach ($cart['lines'] as $line)
-                        <div class="flex items-start justify-between gap-2 text-sm">
-                            <span class="min-w-0 break-words text-slate-700">{{ $line['name'] }} &times; {{ rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.') }}</span>
-                            <span class="shrink-0 font-medium text-slate-900">{{ number_format($line['line_total'], 2) }}</span>
+                            <div class="my-3 space-y-2 border-y border-dashed border-kd-outline/50 py-3">
+                                @foreach ($cart['lines'] as $line)
+                                    <div class="flex items-start justify-between gap-2 text-sm">
+                                        <div class="min-w-0">
+                                            <p class="break-words font-semibold text-kd-on-surface">{{ $line['name'] }}
+                                                <span class="text-kd-secondary-text">&times; {{ rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.') }}</span>
+                                            </p>
+                                            @if (! empty($line['modifiers']))
+                                                <p class="mt-0.5 text-[11px] italic text-kd-secondary-text">
+                                                    @foreach ((array) $line['modifiers'] as $modifier)
+                                                        {{ is_array($modifier) ? ($modifier['name'] ?? '') : $modifier }}@if (! $loop->last), @endif
+                                                    @endforeach
+                                                </p>
+                                            @endif
+                                        </div>
+                                        <span class="shrink-0 font-bold text-kd-on-surface">{{ number_format($line['line_total'], 2) }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <dl class="space-y-1 text-sm">
+                                <div class="flex justify-between text-kd-secondary-text"><dt>Subtotal</dt><dd>{{ number_format($cart['subtotal'], 2) }}</dd></div>
+                                <div class="flex justify-between text-kd-secondary-text"><dt>Discount</dt><dd>-{{ number_format($cart['discount_total'], 2) }}</dd></div>
+                                <div class="flex justify-between text-kd-secondary-text"><dt>Tax</dt><dd>{{ number_format($cart['tax_total'], 2) }}</dd></div>
+                                <div class="flex items-baseline justify-between border-t border-kd-outline/40 pt-2">
+                                    <dt class="text-lg font-bold text-kd-on-surface">Total</dt>
+                                    <dd class="text-2xl font-extrabold text-kd-primary">{{ number_format($cart['total'], 2) }} {{ $business->currency }}</dd>
+                                </div>
+                            </dl>
                         </div>
-                    @endforeach
-                </div>
-
-                <dl class="mt-4 space-y-1 border-t border-slate-100 pt-3 text-sm">
-                    <div class="flex justify-between text-slate-600"><dt>Subtotal</dt><dd>{{ number_format($cart['subtotal'], 2) }}</dd></div>
-                    <div class="flex justify-between text-slate-600"><dt>Discount</dt><dd>-{{ number_format($cart['discount_total'], 2) }}</dd></div>
-                    <div class="flex justify-between text-slate-600"><dt>Tax</dt><dd>{{ number_format($cart['tax_total'], 2) }}</dd></div>
-                    <div class="flex justify-between pt-1 text-base font-semibold text-slate-900"><dt>Total</dt><dd>{{ number_format($cart['total'], 2) }} {{ $business->currency }}</dd></div>
-                </dl>
-            </div>
-
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 class="text-base font-semibold text-slate-900">Payment</h2>
-
-                <form id="checkout-form" method="POST" action="{{ route('pos.checkout') }}" class="mt-3 space-y-3">
-                    @csrf
-                    @php
-                        $paymentRows = old('payments', [['method' => 'cash', 'amount' => number_format($cart['total'], 2, '.', '')]]);
-                    @endphp
-
-                    @if ($restaurantEnabled ?? false)
-                        <div class="grid gap-2 sm:grid-cols-2">
-                            <div>
-                                <label class="block text-xs font-medium text-slate-600">Order type</label>
-                                @php $sessionOrderType = session('pos_order_type', 'dine_in'); @endphp
-                                <select name="order_type" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none">
-                                    <option value="dine_in" @selected($sessionOrderType === 'dine_in')>Dine in</option>
-                                    <option value="takeaway" @selected($sessionOrderType === 'takeaway')>Takeaway</option>
-                                    <option value="delivery" @selected($sessionOrderType === 'delivery')>Delivery</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-medium text-slate-600">Table</label>
-                                @php $sessionTableId = session('pos_restaurant_table_id'); @endphp
-                                <select name="restaurant_table_id" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none">
-                                    <option value="">No table</option>
-                                    @foreach ($restaurantTables as $table)
-                                        <option value="{{ $table->id }}" @selected((string) $sessionTableId === (string) $table->id)>{{ $table->name }} ({{ $table->capacity }} seats)</option>
-                                    @endforeach
-                                </select>
-                            </div>
+                        <div class="mt-5 flex items-start gap-2 rounded-xl border border-kd-outline/25 bg-white p-3">
+                            <span class="material-symbols-outlined text-[20px] text-kd-primary">info</span>
+                            <p class="text-xs text-kd-secondary-text">Check the order items with the customer before you complete the payment.</p>
                         </div>
-                    @endif
-
-                    <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-                        <div class="flex justify-between"><span>Total payable</span><span id="total-payable" class="font-semibold">{{ number_format($cart['total'], 2, '.', '') }}</span></div>
-                        <div class="flex justify-between"><span>Total received</span><span id="total-received" class="font-semibold">0.00</span></div>
-                        <div class="flex justify-between"><span>Remaining balance</span><span id="remaining-balance" class="font-semibold">{{ number_format($cart['total'], 2, '.', '') }}</span></div>
-                        <div class="flex justify-between text-emerald-700"><span>Change to return</span><span id="change-return" class="font-semibold">0.00</span></div>
                     </div>
+                </section>
 
-                    <div class="flex flex-wrap gap-2">
-                        <button type="button" data-quick-amount="exact" class="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Exact</button>
-                        <button type="button" data-quick-amount="100" class="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">100</button>
-                        <button type="button" data-quick-amount="500" class="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">500</button>
-                        <button type="button" data-quick-amount="1000" class="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">1000</button>
-                    </div>
+                {{-- Payment form: first on mobile for fast checkout. --}}
+                <section class="order-1 lg:order-2 lg:col-span-7 xl:col-span-8">
+                    <div class="rounded-2xl border border-kd-outline/25 bg-white p-4 shadow-sm sm:p-5">
+                        <h2 class="text-lg font-extrabold text-kd-on-surface">Select Payment Method</h2>
 
-                    <div id="payment-rows" class="space-y-2">
-                        @foreach ($paymentRows as $index => $row)
-                            <div data-payment-row class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                                <select name="payments[{{ $index }}][method]" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-slate-900 focus:outline-none sm:w-auto sm:flex-none">
-                                    @foreach ($methods as $value => $label)
-                                        <option value="{{ $value }}" @selected(($row['method'] ?? 'cash') === $value)>{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                                <input name="payments[{{ $index }}][amount]" type="number" step="0.01" min="0"
-                                       value="{{ $row['amount'] ?? '' }}" placeholder="Amount"
-                                       class="min-w-0 w-full flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none">
-                                <button type="button" data-remove-payment class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-base text-slate-500 hover:bg-slate-50" title="Remove payment row" aria-label="Remove payment row">&times;</button>
+                        <form id="checkout-form" method="POST" action="{{ route('pos.checkout') }}" class="mt-3 space-y-4">
+                            @csrf
+                            @php
+                                // Received amount starts empty. The cashier enters it by hand.
+                                $paymentRows = old('payments', [['method' => 'cash', 'amount' => '']]);
+                            @endphp
+
+                            @if ($restaurantEnabled ?? false)
+                                <div class="grid gap-2 rounded-xl border border-kd-outline/25 bg-kd-surface-low p-3 sm:grid-cols-2">
+                                    <div>
+                                        <label class="block text-[11px] font-bold uppercase tracking-wider text-kd-secondary-text" for="payment-order-type">Order type</label>
+                                        <select id="payment-order-type" name="order_type" class="mt-1 w-full rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:outline-none">
+                                            <option value="dine_in" @selected($sessionOrderType === 'dine_in')>Dine in</option>
+                                            <option value="takeaway" @selected($sessionOrderType === 'takeaway')>Takeaway</option>
+                                            <option value="delivery" @selected($sessionOrderType === 'delivery')>Delivery</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold uppercase tracking-wider text-kd-secondary-text" for="payment-table">Table</label>
+                                        <select id="payment-table" name="restaurant_table_id" class="mt-1 w-full rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:outline-none">
+                                            <option value="">No table</option>
+                                            @foreach ($restaurantTables as $table)
+                                                <option value="{{ $table->id }}" @selected((string) $sessionTableId === (string) $table->id)>{{ $table->name }} ({{ $table->capacity }} seats)</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                </div>
+                            @endif
+
+                            {{-- Quick payment method cards (set the first payment row). --}}
+                            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                                @foreach ($methods as $value => $label)
+                                    <button type="button" data-payment-method="{{ $value }}"
+                                            class="payment-btn flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl border-2 border-kd-outline/25 bg-white p-2 text-xs font-bold text-kd-secondary-text transition hover:border-kd-primary-soft sm:min-h-[76px] sm:p-3 sm:text-sm">
+                                        <span class="material-symbols-outlined text-[24px] sm:text-[26px]">{{ ['cash' => 'payments', 'card' => 'credit_card', 'bank' => 'account_balance', 'bank_transfer' => 'account_balance', 'mobile' => 'smartphone', 'qr' => 'qr_code_2'][$value] ?? 'account_balance_wallet' }}</span>
+                                        <span>{{ $label }}</span>
+                                    </button>
+                                @endforeach
                             </div>
-                        @endforeach
+
+                            <div class="rounded-xl border border-kd-primary/20 bg-kd-primary-soft/10 p-3 text-sm">
+                                <div class="flex items-baseline justify-between gap-2 border-b border-kd-outline/30 pb-2">
+                                    <span class="text-xs font-bold uppercase tracking-wider text-kd-secondary-text">Total payable</span>
+                                    <span class="text-2xl font-extrabold leading-none text-kd-primary"><span id="total-payable">{{ number_format($cart['total'], 2, '.', '') }}</span> <span class="text-sm font-bold">{{ $business->currency }}</span></span>
+                                </div>
+                                <div class="mt-1.5 flex justify-between py-0.5"><span class="text-kd-secondary-text">Total received</span><span id="total-received" class="font-bold text-kd-on-surface">0.00</span></div>
+                                <div class="flex justify-between py-0.5"><span class="text-kd-secondary-text">Remaining balance</span><span id="remaining-balance" class="font-bold text-kd-on-surface">{{ number_format($cart['total'], 2, '.', '') }}</span></div>
+                                <div class="flex justify-between py-0.5 text-emerald-700"><span>Change to return (cash)</span><span id="change-return" class="font-bold">0.00</span></div>
+                            </div>
+
+                            <div class="flex flex-wrap gap-2">
+                                <button type="button" data-quick-amount="exact" class="min-h-[40px] rounded-lg bg-kd-surface-container px-3 py-2 text-xs font-bold text-kd-on-surface hover:bg-kd-surface-high sm:text-sm">Exact cash</button>
+                                <button type="button" data-quick-amount="100" class="min-h-[40px] rounded-lg bg-kd-surface-container px-3 py-2 text-xs font-bold text-kd-on-surface hover:bg-kd-surface-high sm:text-sm">100</button>
+                                <button type="button" data-quick-amount="500" class="min-h-[40px] rounded-lg bg-kd-surface-container px-3 py-2 text-xs font-bold text-kd-on-surface hover:bg-kd-surface-high sm:text-sm">500</button>
+                                <button type="button" data-quick-amount="1000" class="min-h-[40px] rounded-lg bg-kd-surface-container px-3 py-2 text-xs font-bold text-kd-on-surface hover:bg-kd-surface-high sm:text-sm">1000</button>
+                            </div>
+
+                            <div>
+                                <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-kd-secondary-text">Payment lines</p>
+                                <div id="payment-rows" class="space-y-2">
+                                    @foreach ($paymentRows as $index => $row)
+                                        <div data-payment-row class="grid grid-cols-[minmax(0,1fr)_44px] items-center gap-2 rounded-xl border border-kd-outline/25 bg-white p-2 sm:flex sm:flex-nowrap">
+                                            <select name="payments[{{ $index }}][method]" class="col-span-2 w-full min-w-0 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-2.5 py-2.5 text-sm font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none sm:col-auto sm:w-auto sm:flex-none">
+                                                @foreach ($methods as $value => $label)
+                                                    <option value="{{ $value }}" @selected(($row['method'] ?? 'cash') === $value)>{{ $label }}</option>
+                                                @endforeach
+                                            </select>
+                                            <input name="payments[{{ $index }}][amount]" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off"
+                                                   value="{{ $row['amount'] ?? '' }}" placeholder="Amount received" aria-label="Payment amount"
+                                                   class="min-h-[48px] min-w-0 w-full flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2.5 text-base font-bold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                                            <button type="button" data-remove-payment class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-kd-outline/30 text-kd-secondary-text hover:bg-red-50 hover:text-red-600" title="Remove payment row" aria-label="Remove payment row">
+                                                <span class="material-symbols-outlined text-[20px]">close</span>
+                                            </button>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <button type="button" id="add-payment" class="inline-flex items-center gap-1 text-sm font-bold text-kd-primary hover:underline">
+                                <span class="material-symbols-outlined text-[18px]">add</span>
+                                Add payment method (split payment)
+                            </button>
+
+                            <textarea name="note" rows="2" placeholder="{{ $notePlaceholder }}" maxlength="500"
+                                      class="w-full rounded-xl border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">{{ old('note') }}</textarea>
+
+                            {{-- Fixed to the bottom on mobile/tablet so Complete Sale stays visible. --}}
+                            <div class="fixed inset-x-0 bottom-0 z-30 border-t border-kd-outline/25 bg-white/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.08)] backdrop-blur lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
+                                <button type="submit" data-checkout-submit class="mx-auto flex min-h-[56px] w-full max-w-6xl items-center justify-center gap-2 rounded-xl bg-kd-primary-soft px-4 py-3 text-base font-extrabold text-white shadow-md transition hover:opacity-90 active:scale-[0.98]">
+                                    <span class="material-symbols-outlined">check_circle</span>
+                                    Complete sale &middot; {{ number_format($cart['total'], 2) }} {{ $business->currency }}
+                                </button>
+                            </div>
+                        </form>
                     </div>
-
-                    <button type="button" id="add-payment" class="text-sm font-medium text-slate-700 hover:underline">+ Add payment method (split payment)</button>
-
-                    <textarea name="note" rows="2" placeholder="{{ $notePlaceholder }}" maxlength="500"
-                              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none">{{ old('note') }}</textarea>
-
-                    <button type="submit" data-checkout-submit class="min-h-[48px] w-full rounded-lg bg-emerald-600 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-700">
-                        Complete sale &middot; {{ number_format($cart['total'], 2) }} {{ $business->currency }}
-                    </button>
-                </form>
+                </section>
             </div>
         @endif
     </div>
 
     <template id="payment-row-template">
-        <div data-payment-row class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <select name="payments[__INDEX__][method]" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-slate-900 focus:outline-none sm:w-auto sm:flex-none">
+        <div data-payment-row class="grid grid-cols-[minmax(0,1fr)_44px] items-center gap-2 rounded-xl border border-kd-outline/25 bg-white p-2 sm:flex sm:flex-nowrap">
+            <select name="payments[__INDEX__][method]" class="col-span-2 w-full min-w-0 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-2.5 py-2.5 text-sm font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none sm:col-auto sm:w-auto sm:flex-none">
                 @foreach ($methods as $value => $label)
                     <option value="{{ $value }}">{{ $label }}</option>
                 @endforeach
             </select>
-            <input name="payments[__INDEX__][amount]" type="number" step="0.01" min="0" placeholder="Amount"
-                   class="min-w-0 w-full flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none">
-            <button type="button" data-remove-payment class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-base text-slate-500 hover:bg-slate-50" title="Remove payment row" aria-label="Remove payment row">&times;</button>
+            <input name="payments[__INDEX__][amount]" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" placeholder="Amount received" aria-label="Payment amount"
+                   class="min-h-[48px] min-w-0 w-full flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2.5 text-base font-bold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+            <button type="button" data-remove-payment class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-kd-outline/30 text-kd-secondary-text hover:bg-red-50 hover:text-red-600" title="Remove payment row" aria-label="Remove payment row">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
         </div>
     </template>
 @endsection
@@ -146,47 +219,167 @@
             const template = document.getElementById('payment-row-template');
             const addBtn = document.getElementById('add-payment');
             let next = {{ count(old('payments', [1])) }};
+            const totalPayable = {{ json_encode((float) $cart['total']) }};
+            const receivedEl = document.getElementById('total-received');
+            const remainingEl = document.getElementById('remaining-balance');
+            const changeEl = document.getElementById('change-return');
+
+            function rows() {
+                return payments ? Array.from(payments.querySelectorAll('[data-payment-row]')) : [];
+            }
+            function rowMethod(row) {
+                const select = row.querySelector('select[name^="payments["][name$="][method]"]');
+                return select ? select.value : 'cash';
+            }
+            function rowAmountInput(row) {
+                return row.querySelector('input[name^="payments["][name$="][amount]"]');
+            }
+            function rowAmount(row) {
+                const input = rowAmountInput(row);
+                const value = input ? parseFloat(input.value) : 0;
+                return Number.isFinite(value) && value > 0 ? value : 0;
+            }
+            function otherRowsTotal(excludeRow) {
+                return rows().reduce(function (sum, row) {
+                    return row === excludeRow ? sum : sum + rowAmount(row);
+                }, 0);
+            }
+            function showPaymentMessage(message, isError) {
+                let box = document.getElementById('payment-message');
+                if (! box) {
+                    box = document.createElement('div');
+                    box.id = 'payment-message';
+                    box.setAttribute('role', 'status');
+                    document.body.appendChild(box);
+                }
+                box.textContent = message;
+                box.className = 'fixed left-1/2 top-4 z-[120] flex -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-lg ' + (isError ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white');
+                clearTimeout(window.__paymentMsgTimer);
+                window.__paymentMsgTimer = setTimeout(function () { box.remove(); }, 3500);
+            }
+
+            function syncMethodCards() {
+                const firstRow = payments ? payments.querySelector('[data-payment-row]') : null;
+                const current = firstRow ? rowMethod(firstRow) : '';
+                document.querySelectorAll('.payment-btn').forEach(function (btn) {
+                    const active = btn.getAttribute('data-payment-method') === current;
+                    btn.classList.toggle('border-kd-primary-soft', active);
+                    btn.classList.toggle('bg-kd-primary-soft/10', active);
+                    btn.classList.toggle('text-kd-primary', active);
+                    btn.classList.toggle('border-kd-outline/25', ! active);
+                    btn.classList.toggle('text-kd-secondary-text', ! active);
+                    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                });
+            }
+
+            // Changing the method never auto-fills the amount.
+            // Keep a manual amount only when it is valid for the new method.
+            // Non-cash payments cannot be more than the amount still due (no card change).
+            function keepValidAmount(row) {
+                const input = rowAmountInput(row);
+                if (! input) return;
+                const value = parseFloat(input.value);
+                if (! (value > 0)) return;
+                if (rowMethod(row) === 'cash') return;
+                const dueForRow = Math.max(totalPayable - otherRowsTotal(row), 0);
+                if (value > dueForRow + 0.0001) {
+                    input.value = '';
+                }
+            }
+
+            function recalc() {
+                let cashReceived = 0;
+                let nonCashReceived = 0;
+                rows().forEach(function (row) {
+                    const value = rowAmount(row);
+                    if (rowMethod(row) === 'cash') cashReceived += value;
+                    else nonCashReceived += value;
+                });
+                const received = cashReceived + nonCashReceived;
+                // Change comes from cash only. Card and other methods apply up to the due amount.
+                const dueForCash = Math.max(totalPayable - nonCashReceived, 0);
+                const cashApplied = Math.min(cashReceived, dueForCash);
+                const change = Math.max(cashReceived - cashApplied, 0);
+                const remaining = Math.max(totalPayable - received, 0);
+                if (receivedEl) receivedEl.textContent = received.toFixed(2);
+                if (remainingEl) remainingEl.textContent = remaining.toFixed(2);
+                if (changeEl) changeEl.textContent = change.toFixed(2);
+            }
+
+            function applyMethodToFirstRow(method) {
+                if (! payments) return;
+                const firstRow = payments.querySelector('[data-payment-row]');
+                if (! firstRow) return;
+                const select = firstRow.querySelector('select[name^="payments["][name$="][method]"]');
+                if (! select) return;
+                select.value = method;
+                keepValidAmount(firstRow);
+                syncMethodCards();
+                recalc();
+            }
+
+            document.querySelectorAll('.payment-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    applyMethodToFirstRow(btn.getAttribute('data-payment-method'));
+                });
+            });
 
             if (payments && template && addBtn) {
                 addBtn.addEventListener('click', function () {
                     payments.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__INDEX__', String(next)));
                     next += 1;
+                    const newRow = payments.querySelector('[data-payment-row]:last-child');
+                    // Each split payment amount starts empty until the cashier enters it.
+                    if (newRow) {
+                        const input = rowAmountInput(newRow);
+                        if (input) input.value = '';
+                    }
+                    syncMethodCards();
+                    recalc();
                 });
 
                 payments.addEventListener('click', function (event) {
                     const btn = event.target.closest('[data-remove-payment]');
-                    if (!btn) return;
-                    const rows = payments.querySelectorAll('[data-payment-row]');
-                    if (rows.length > 1) btn.closest('[data-payment-row]').remove();
+                    if (! btn) return;
+                    if (rows().length > 1) {
+                        btn.closest('[data-payment-row]').remove();
+                        syncMethodCards();
+                        recalc();
+                    }
+                });
+
+                payments.addEventListener('change', function (event) {
+                    const target = event.target;
+                    if (! target || ! target.matches) return;
+                    if (target.name && target.name.endsWith('][method]')) {
+                        const row = target.closest('[data-payment-row]');
+                        if (row) keepValidAmount(row);
+                        syncMethodCards();
+                        recalc();
+                        return;
+                    }
+                    if (target.name && target.name.endsWith('][amount]')) {
+                        const row = target.closest('[data-payment-row]');
+                        if (row) keepValidAmount(row);
+                        recalc();
+                    }
                 });
             }
 
             const checkoutForm = document.getElementById('checkout-form');
             if (checkoutForm) {
-                checkoutForm.addEventListener('submit', function () {
+                checkoutForm.addEventListener('submit', function (event) {
+                    if (checkoutForm.dataset.submitting === '1') {
+                        event.preventDefault();
+                        return;
+                    }
+                    checkoutForm.dataset.submitting = '1';
                     const btn = checkoutForm.querySelector('[data-checkout-submit]');
                     if (btn) {
-                        setTimeout(function () { btn.disabled = true; btn.textContent = 'Saving sale...'; }, 0);
+                        btn.disabled = true;
+                        btn.textContent = 'Saving sale...';
                     }
                 });
-            }
-
-            const totalPayable = {{ json_encode((float) $cart['total']) }};
-            const totalEl = document.getElementById('total-payable');
-            const receivedEl = document.getElementById('total-received');
-            const remainingEl = document.getElementById('remaining-balance');
-            const changeEl = document.getElementById('change-return');
-
-            function recalc() {
-                let received = 0;
-                document.querySelectorAll('input[name^="payments["][name$="][amount]"]').forEach(function (input) {
-                    received += parseFloat(input.value || '0') || 0;
-                });
-                const remaining = Math.max(totalPayable - received, 0);
-                const change = Math.max(received - totalPayable, 0);
-                if (receivedEl) receivedEl.textContent = received.toFixed(2);
-                if (remainingEl) remainingEl.textContent = remaining.toFixed(2);
-                if (changeEl) changeEl.textContent = change.toFixed(2);
             }
 
             document.addEventListener('input', function (event) {
@@ -197,18 +390,23 @@
 
             document.querySelectorAll('[data-quick-amount]').forEach(function (button) {
                 button.addEventListener('click', function () {
-                    const firstCashAmount = document.querySelector('input[name="payments[0][amount]"]');
-                    if (!firstCashAmount) return;
-                    const value = button.getAttribute('data-quick-amount');
-                    if (value === 'exact') {
-                        firstCashAmount.value = totalPayable.toFixed(2);
-                    } else {
-                        firstCashAmount.value = value;
+                    if (! payments) return;
+                    // Quick amounts are cash helpers. They never change the selected method.
+                    const cashRow = rows().find(function (row) { return rowMethod(row) === 'cash'; });
+                    if (! cashRow) {
+                        showPaymentMessage('Quick amounts are for cash payments. Enter the amount by hand.', true);
+                        return;
                     }
+                    const input = rowAmountInput(cashRow);
+                    if (! input) return;
+                    const value = button.getAttribute('data-quick-amount');
+                    input.value = value === 'exact' ? totalPayable.toFixed(2) : value;
+                    keepValidAmount(cashRow);
                     recalc();
                 });
             });
 
+            syncMethodCards();
             recalc();
         })();
     </script>

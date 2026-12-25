@@ -128,6 +128,7 @@ Route::get('/subscriptions/upgrade', [SubscriptionController::class, 'upgrade'])
         // Admin Management interface routes.
         Route::middleware(['interface.admin','feature:core'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->name('dashboard.summary');
 
         Route::prefix('onboarding')->name('onboarding')->group(function () {
             Route::get('/', [OnboardingController::class, 'show']);

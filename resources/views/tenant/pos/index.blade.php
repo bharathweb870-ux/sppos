@@ -10,14 +10,10 @@
         $isRestaurantTemplate = in_array($layoutKey, ['restaurant_grid', 'quick_drinks', 'quick_order', 'production_orders', 'events_orders'], true);
         $showVariantPicker = $inventoryMode === 'variant' || $layoutKey === 'variant_grid';
         $showSerialPicker = $inventoryMode === 'serial' || in_array($layoutKey, ['serial_grid', 'item_serial'], true);
-        $productGridClass = match ($layoutKey) {
-            'quick_drinks', 'quick_order' => 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6',
-            'variant_grid', 'serial_grid', 'service_jobs', 'rental_assets', 'events_orders' => 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3',
-            'bulk_grid', 'unit_grid' => 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3',
-            default => 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6',
-        };
-        $mainColumnClass = in_array($layoutKey, ['variant_grid', 'serial_grid', 'service_jobs', 'rental_assets', 'events_orders', 'bulk_grid'], true) ? 'lg:col-span-7' : 'lg:col-span-8';
-        $cartColumnClass = in_array($layoutKey, ['variant_grid', 'serial_grid', 'service_jobs', 'rental_assets', 'events_orders', 'bulk_grid'], true) ? 'lg:col-span-5' : 'lg:col-span-4';
+        // Restaurant controls need both a restaurant POS template and the enabled restaurant module.
+        $restaurantFlow = $isRestaurantTemplate && ($restaurantEnabled ?? false);
+        // Same compact card grid for all 45 business types: 2 mobile, 3 tablet, 4 desktop, 5 large, 6 wide.
+        $productGridClass = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 min-[1750px]:grid-cols-6';
         $workflowHint = match (true) {
             $layoutKey === 'restaurant_grid' => 'Restaurant workflow: choose order type and table at payment.',
             $layoutKey === 'quick_drinks' => 'Quick drink workflow: fast item entry and customization at payment.',
@@ -43,129 +39,227 @@
             default => 'Standard stock',
         };
         $holdNotePlaceholder = match (true) {
-            $isRestaurantTemplate => 'Table / order note (optional)',
+            $restaurantFlow => 'Table / order note (optional)',
             $layoutKey === 'bulk_grid' => 'Customer / dispatch note (optional)',
             $layoutKey === 'service_jobs' => 'Job / staff note (optional)',
             $layoutKey === 'rental_assets' => 'Rental period / asset note (optional)',
             default => 'Hold note (optional)',
         };
+        $activeCategory = $filters['category_id'] !== '' && $filters['category_id'] !== null
+            ? $categories->firstWhere('id', (int) $filters['category_id'])
+            : null;
+        $activeCategoryName = $activeCategory->name ?? 'All items';
+        $isAllCategories = $filters['category_id'] === '' || $filters['category_id'] === null;
+        $posFlow = $isRestaurantTemplate ? 'food-beverage' : 'retail';
+        $orderTypeChosen = session()->has('pos_order_type') && in_array(session('pos_order_type'), ['dine_in', 'takeaway', 'delivery'], true);
+        $currentOrderType = session('pos_order_type', 'dine_in');
+        $currentTableId = session('pos_restaurant_table_id');
+        $currentTable = collect($restaurantTables ?? [])->firstWhere('id', (int) $currentTableId);
+        $orderTypeLabels = ['dine_in' => 'Dine-in', 'takeaway' => 'Takeaway', 'delivery' => 'Delivery'];
     @endphp
-    <div class="flex flex-col min-h-full pb-24 lg:pb-0">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E1E7F0] bg-white px-3 py-2.5 text-sm shadow-sm sm:px-4">
-            <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded-full bg-[#0D1B6F] px-3 py-1 text-xs font-semibold text-white">POS template: {{ $template['name'] }}</span>
-                <span class="rounded-full bg-[#F3F6FC] px-3 py-1 text-xs font-medium text-[#172033]">{{ $inventoryBadge }}</span>
+
+    <div class="kd-pos flex min-h-0 flex-1 flex-col gap-2 pb-[calc(76px+env(safe-area-inset-bottom))] sm:gap-3 lg:pb-0" data-pos-layout="{{ $layoutKey }}" data-pos-flow="{{ $posFlow }}">
+        @if ($restaurantPlanBlocked ?? false)
+            <div id="pos-restaurant-plan-blocked" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <p class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-[20px]">info</span>
+                    <span>Order type, table and KOT are off because your plan does not include industry modules. Upgrade to turn them on.</span>
+                </p>
+                <a href="{{ route('subscription.upgrade', ['feature' => 'industry_modules']) }}" class="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">View plans</a>
+            </div>
+        @endif
+        <div id="pos-template-bar" class="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-kd-outline/25 bg-white px-2.5 py-1.5 text-[11px] shadow-sm sm:gap-2 sm:px-4 sm:py-2 sm:text-xs">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                <span class="inline-flex max-w-full items-center gap-1 rounded-full bg-kd-primary-soft/15 px-2 py-0.5 font-bold text-kd-primary sm:px-3 sm:py-1">
+                    <span class="material-symbols-outlined text-[14px] sm:text-[16px]">{{ $isRestaurantTemplate ? 'restaurant' : 'storefront' }}</span>
+                    <span class="truncate">POS template: {{ $template['name'] }}</span>
+                </span>
+                <span class="hidden rounded-full bg-kd-surface-low px-3 py-1 font-semibold text-kd-secondary-text sm:inline">{{ $inventoryBadge }}</span>
                 @if (! empty($template['is_fallback']))
-                    <span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Default template (safe fallback)</span>
+                    <span class="hidden rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-800 sm:inline">Default template (safe fallback)</span>
                 @endif
             </div>
-            <p class="text-xs text-[#667085]">{{ $workflowHint }}</p>
+            <p class="hidden text-kd-secondary-text md:block">{{ $workflowHint }}</p>
         </div>
-        <div class="grid flex-1 grid-cols-12 gap-3">
-            <section class="col-span-12 flex min-h-0 flex-col gap-2 {{ $mainColumnClass }} lg:min-h-0">
-                <div class="rounded-2xl border border-[#E1E7F0] bg-white p-3 shadow-sm">
-                    <form method="POST" action="{{ route('pos.scan') }}" class="flex gap-2">
-                        @csrf
-                        <div class="relative flex-1">
-                            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[#667085]">
-                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 5a2 2 0 012-2h2l2 5-2.5 1.5a11 11 0 005 5L13 12l5 2v2a2 2 0 01-2 2h-1C8.82 18 4 13.18 4 7V6a2 2 0 011-1z"></path></svg>
-                            </span>
-                            <input id="barcode-input" name="barcode" type="text" autofocus autocomplete="off"
-                                   placeholder="Scan barcode or search product..."
-                                   class="w-full rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] py-3 pl-10 pr-24 text-[16px] focus:border-[#1769E8] focus:bg-white focus:outline-none">
-                            <span class="absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-[#667085]">F2</span>
-                        </div>
-                        <button type="submit" class="whitespace-nowrap rounded-xl bg-[#1769E8] px-5 py-3 text-[15px] font-semibold text-white hover:bg-blue-700">Add</button>
-                    </form>
 
-                    <form method="GET" action="{{ route('pos.index') }}" class="pos-search-form mt-3 flex flex-col gap-2 sm:flex-row">
-                        <input type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search products"
-                               class="min-w-0 w-full flex-1 rounded-xl border border-[#E1E7F0] bg-white px-4 py-2.5 text-[15px] focus:border-[#1769E8] focus:outline-none">
-                        <select name="category_id" class="w-full rounded-xl border border-[#E1E7F0] bg-white px-3 py-2.5 text-[15px] focus:border-[#1769E8] focus:outline-none sm:w-auto">
-                            <option value="">All categories</option>
-                            @foreach ($categories as $category)
-                                <option value="{{ $category->id }}" @selected((string) $filters['category_id'] === (string) $category->id)>{{ $category->name }}</option>
-                            @endforeach
-                        </select>
-                        <button type="submit" class="rounded-xl border border-[#E1E7F0] bg-white px-4 py-2.5 text-[15px] font-medium text-[#172033] hover:bg-slate-50">Find</button>
-                    </form>
+        <div class="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3 xl:flex-row">
+            {{-- Left: category rail (same role as the reference POS side menu). --}}
+            <aside id="pos-category-rail" class="hidden w-[220px] shrink-0 flex-col rounded-2xl border border-kd-outline/25 bg-kd-surface-low p-3 xl:flex">
+                <div class="flex items-center gap-2 rounded-xl bg-white p-2.5 shadow-sm">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-kd-primary-soft text-white">
+                        <span class="material-symbols-outlined text-[22px]">storefront</span>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="truncate text-sm font-bold leading-tight text-kd-on-surface">{{ $business->name }}</p>
+                        <p class="truncate text-[11px] text-kd-secondary-text">{{ $branch->name ?? '' }}</p>
+                    </div>
+                </div>
 
-                    <div id="pos-category-pills" class="mt-3 flex gap-2 overflow-x-auto pb-1">
-                        <a href="{{ route('pos.index', ['q' => $filters['q']]) }}"
-                           class="whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-medium transition {{ $filters['category_id'] === '' || $filters['category_id'] === null ? 'bg-[#1769E8] text-white' : 'border border-[#E1E7F0] bg-white text-[#172033] hover:bg-slate-50' }}">
-                            All
+                <p class="mt-4 px-2 text-[10px] font-black uppercase tracking-widest text-kd-secondary-text">Categories</p>
+                <nav class="mt-1 flex-1 space-y-1 overflow-y-auto kd-scrollbar-hide">
+                    <a href="{{ route('pos.index', ['q' => $filters['q']]) }}"
+                       class="pos-category-link flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition {{ $isAllCategories ? 'border border-kd-primary/20 bg-white text-kd-primary shadow-sm' : 'text-kd-secondary-text hover:bg-white/60' }}">
+                        <span class="material-symbols-outlined text-[18px]">grid_view</span>
+                        <span class="truncate">All items</span>
+                        <span class="ml-auto text-[11px] font-bold text-kd-secondary-text">{{ $products->count() }}</span>
+                    </a>
+                    @foreach ($categories as $category)
+                        <a href="{{ route('pos.index', ['q' => $filters['q'], 'category_id' => $category->id]) }}"
+                           class="pos-category-link flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition {{ (string) $filters['category_id'] === (string) $category->id ? 'border border-kd-primary/20 bg-white text-kd-primary shadow-sm' : 'text-kd-secondary-text hover:bg-white/60' }}">
+                            <span class="material-symbols-outlined text-[18px]">label</span>
+                            <span class="truncate">{{ $category->name }}</span>
                         </a>
+                    @endforeach
+                </nav>
+
+                @if ($restaurantFlow && count($cart['lines']) > 0 && $orderTypeChosen)
+                    <div class="mt-3 flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs shadow-sm">
+                        <span class="font-bold text-kd-on-surface">
+                            {{ $orderTypeLabels[$currentOrderType] ?? 'Dine-in' }}
+                            @if ($currentOrderType === 'dine_in' && $currentTable)
+                                &middot; {{ $currentTable->name }}
+                            @endif
+                        </span>
+                        <button type="button" data-open-order-type class="font-bold text-kd-primary hover:underline">Change</button>
+                    </div>
+                @endif
+            </aside>
+
+            {{-- Center: search, categories on mobile, product cards. --}}
+            <section class="flex min-w-0 flex-1 flex-col gap-2 sm:gap-3">
+                <div class="rounded-2xl border border-kd-outline/25 bg-white p-2 shadow-sm sm:p-3">
+                    <div class="flex flex-col gap-1.5 sm:gap-2 lg:flex-row">
+                        <form method="POST" action="{{ route('pos.scan') }}" class="flex flex-1 gap-1.5 sm:gap-2">
+                            @csrf
+                            <div class="relative flex-1">
+                                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-kd-secondary-text">
+                                    <span class="material-symbols-outlined text-[18px] sm:text-[20px]">barcode_scanner</span>
+                                </span>
+                                <input id="barcode-input" name="barcode" type="text" autofocus autocomplete="off"
+                                       placeholder="Scan barcode or search product..."
+                                       class="h-10 w-full rounded-full border border-kd-outline/30 bg-kd-surface-low pl-9 pr-3 text-sm text-kd-on-surface placeholder:text-kd-secondary-text/60 focus:border-kd-primary-soft focus:bg-white focus:outline-none sm:h-auto sm:py-2.5 sm:pl-10 sm:pr-12 sm:text-[15px]">
+                                <span class="absolute inset-y-0 right-4 hidden items-center text-[11px] font-bold text-kd-secondary-text sm:flex">F2</span>
+                            </div>
+                            <button type="submit" class="h-10 shrink-0 whitespace-nowrap rounded-full bg-kd-primary px-3.5 text-xs font-bold text-white transition hover:opacity-90 sm:h-auto sm:px-5 sm:text-sm">Add</button>
+                        </form>
+
+                        <form method="GET" action="{{ route('pos.index') }}" class="pos-search-form flex flex-1 items-center gap-1.5 sm:gap-2">
+                            <input type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search products..."
+                                   class="h-10 min-w-0 w-full flex-1 rounded-full border border-kd-outline/30 bg-kd-surface-low px-3 text-sm text-kd-on-surface placeholder:text-kd-secondary-text/60 focus:border-kd-primary-soft focus:bg-white focus:outline-none sm:h-auto sm:px-4 sm:py-2.5 sm:text-[15px]">
+                            <select name="category_id" class="hidden w-full rounded-full border border-kd-outline/30 bg-kd-surface-low px-3 py-2.5 text-sm text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none sm:block sm:w-auto">
+                                <option value="">All categories</option>
+                                @foreach ($categories as $category)
+                                    <option value="{{ $category->id }}" @selected((string) $filters['category_id'] === (string) $category->id)>{{ $category->name }}</option>
+                                @endforeach
+                            </select>
+                            <button type="submit" class="h-10 shrink-0 rounded-full border border-kd-outline/40 bg-white px-3 text-xs font-bold text-kd-on-surface hover:bg-kd-surface-low sm:h-auto sm:px-4 sm:py-2.5 sm:text-sm">Find</button>
+                        </form>
+                    </div>
+
+                    <div id="pos-category-pills" class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 kd-scrollbar-hide sm:gap-2 xl:hidden">
+                        <a href="{{ route('pos.index', ['q' => $filters['q']]) }}"
+                           class="pos-category-link whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition sm:px-4 sm:py-1.5 sm:text-sm {{ $isAllCategories ? 'bg-kd-primary text-white' : 'border border-kd-outline/30 bg-white text-kd-secondary-text hover:bg-kd-surface-low' }}">All items</a>
                         @foreach ($categories as $category)
                             <a href="{{ route('pos.index', ['q' => $filters['q'], 'category_id' => $category->id]) }}"
-                               class="whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-medium transition {{ (string) $filters['category_id'] === (string) $category->id ? 'bg-[#1769E8] text-white' : 'border border-[#E1E7F0] bg-white text-[#172033] hover:bg-slate-50' }}">
-                                {{ $category->name }}
-                            </a>
+                               class="pos-category-link whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition sm:px-4 sm:py-1.5 sm:text-sm {{ (string) $filters['category_id'] === (string) $category->id ? 'bg-kd-primary text-white' : 'border border-kd-outline/30 bg-white text-kd-secondary-text hover:bg-kd-surface-low' }}">{{ $category->name }}</a>
                         @endforeach
                     </div>
                 </div>
 
-                <div id="pos-product-grid" class="rounded-2xl border border-[#E1E7F0] bg-white p-2 shadow-sm sm:p-3">
-                    <div class="grid gap-2 {{ $productGridClass }}">
+                <div id="pos-product-grid" class="rounded-2xl border border-kd-outline/25 bg-kd-surface p-2 shadow-sm sm:p-4">
+                    <div class="mb-2 flex flex-wrap items-center justify-between gap-2 sm:mb-3">
+                        <h1 class="text-base font-extrabold text-kd-on-surface sm:text-2xl">
+                            {{ $activeCategoryName }}
+                            <span class="ml-1 text-xs font-semibold text-kd-secondary-text sm:text-sm">({{ $products->count() }} items)</span>
+                        </h1>
+                    </div>
+
+                    <div class="grid gap-2 sm:gap-3 {{ $productGridClass }}">
                         @forelse ($products as $product)
                             @php
                                 $stock = $product->variants->isNotEmpty() ? $product->variants->sum('stock_quantity') : (float) ($stockByProduct[$product->id] ?? 0);
                                 $canAdd = ! (bool) $product->track_stock || $stock > 0;
+                                $stockLabel = rtrim(rtrim(number_format((float) $stock, 3, '.', ''), '0'), '.');
                             @endphp
-                            <div class="flex min-w-0 flex-col rounded-lg border border-[#E1E7F0] bg-white p-2 shadow-sm">
-                                <div class="flex {{ in_array($layoutKey, ['quick_order', 'quick_drinks', 'barcode_grid'], true) ? 'h-14' : 'h-20' }} w-full items-center justify-center overflow-hidden rounded-lg bg-[#F3F6FC] text-base font-bold text-[#667085]">
+                            <article class="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-kd-outline/25 bg-white shadow-sm transition hover:border-kd-primary-soft hover:shadow-md">
+                                <div class="relative h-[100px] w-full shrink-0 overflow-hidden bg-kd-surface-low sm:h-[108px]">
                                     @if ($product->image_path)
-                                        <img src="{{ route('products.image', $product) }}?v={{ md5($product->image_path) }}" alt="{{ $product->name }}" class="h-full w-full object-cover" onerror="this.style.display='none'">
+                                        <img src="{{ route('products.image', $product) }}?v={{ md5($product->image_path) }}" alt="{{ $product->name }}"
+                                             loading="lazy" class="h-full w-full object-cover transition duration-500 group-hover:scale-110" onerror="this.style.display='none'">
                                     @else
-                                        {{ strtoupper(substr($product->name, 0, 2)) }}
+                                        <div class="flex h-full w-full items-center justify-center bg-gradient-to-br from-kd-surface-low to-kd-surface-container text-kd-secondary-text/50">
+                                            <span class="material-symbols-outlined text-[32px]">inventory_2</span>
+                                        </div>
+                                    @endif
+                                    @if ($product->track_stock && $stock <= 0)
+                                        <span class="absolute left-1.5 top-1.5 rounded-md bg-red-600 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-white">Out of stock</span>
                                     @endif
                                 </div>
-                                <div class="mt-1.5 min-w-0">
-                                    <p class="line-clamp-2 break-words text-sm font-semibold text-[#172033]" title="{{ $product->name }}">{{ $product->name }}</p>
-                                    <p class="mt-0.5 break-words text-sm font-bold text-[#1769E8] sm:text-[15px]">{{ number_format((float) $product->selling_price, 2) }} {{ $business->currency }}</p>
-                                </div>
-                                <form method="POST" action="{{ route('pos.cart.add') }}" class="pos-add-form mt-2 flex flex-col gap-1.5">
-                                    <input type="hidden" name="order_type" value="" data-order-type-input>
-                                    @csrf
-                                    <input type="hidden" name="product_id" value="{{ $product->id }}">
-                                    <input type="hidden" name="quantity" value="1">
-                                    @if ($showVariantPicker && $product->variants->isNotEmpty())
-                                        <select name="variant_id" required class="w-full min-w-0 rounded-md border border-[#E1E7F0] px-2 py-1.5 text-xs focus:border-[#1769E8] focus:outline-none">
-                                            <option value="" disabled selected>Variant (required)</option>
-                                            @foreach ($product->variants as $variant)
-                                                <option value="{{ $variant->id }}">{{ $variant->size }}/{{ $variant->color }} ({{ rtrim(rtrim(number_format((float)$variant->stock_quantity,3),'0'),'.') }})</option>
-                                            @endforeach
-                                        </select>
-                                    @endif
-                                    @php $inStockSerials = $product->serials; @endphp
-                                    @if ($showSerialPicker && $inStockSerials->isNotEmpty())
-                                        <select name="serial_ids[]" required class="w-full min-w-0 rounded-md border border-[#E1E7F0] px-2 py-1.5 text-xs focus:border-[#1769E8] focus:outline-none">
-                                            <option value="" disabled selected>Serial (required)</option>
-                                            @foreach ($inStockSerials as $serial)
-                                                <option value="{{ $serial->id }}">{{ $serial->serial_number }}</option>
-                                            @endforeach
-                                        </select>
-                                    @endif
-                                    @if ($product->modifierGroups->isNotEmpty())
-                                        <select name="modifiers[]" multiple class="w-full min-w-0 rounded-md border border-[#E1E7F0] px-2 py-1 text-xs focus:border-[#1769E8] focus:outline-none" size="3">
-                                            @foreach ($product->modifierGroups as $group)
-                                                <optgroup label="{{ $group->name }}">
+
+                                <div class="flex flex-1 flex-col gap-1 p-2 sm:p-2.5">
+                                    <h3 class="line-clamp-2 break-words text-[13.5px] font-bold leading-snug text-kd-on-surface" title="{{ $product->name }}">{{ $product->name }}</h3>
+                                    <p class="truncate text-[10.5px] font-semibold text-kd-secondary-text">
+                                        {{ $product->unit ? 'Unit: '.$product->unit : '' }}{{ $product->unit && $product->sku ? ' · ' : '' }}{{ $product->sku ? 'SKU '.$product->sku : '' }}
+                                    </p>
+                                    <div class="flex flex-wrap items-center justify-between gap-1">
+                                        <span class="text-[13px] font-extrabold leading-tight text-kd-primary">{{ number_format((float) $product->selling_price, 2) }} <span class="text-[11px] font-bold">{{ $business->currency }}</span></span>
+                                        @if (! $product->track_stock)
+                                            <span class="rounded bg-kd-surface-low px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-kd-tertiary">Service</span>
+                                        @elseif ($stock > 0)
+                                            <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700">{{ $stockLabel }} left</span>
+                                        @endif
+                                    </div>
+
+                                    <form method="POST" action="{{ route('pos.cart.add') }}" class="pos-add-form mt-auto flex flex-col gap-1.5 pt-1">
+                                        <input type="hidden" name="order_type" value="" data-order-type-input>
+                                        @csrf
+                                        <input type="hidden" name="product_id" value="{{ $product->id }}">
+                                        <input type="hidden" name="quantity" value="1">
+
+                                        @if ($showVariantPicker && $product->variants->isNotEmpty())
+                                            <select name="variant_id" required aria-label="Variant for {{ $product->name }}" class="w-full min-w-0 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-2 py-1.5 text-[11px] font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                                                <option value="" disabled selected>Variant (required)</option>
+                                                @foreach ($product->variants as $variant)
+                                                    <option value="{{ $variant->id }}">{{ $variant->size }}/{{ $variant->color }} ({{ rtrim(rtrim(number_format((float) $variant->stock_quantity, 3), '0'), '.') }})</option>
+                                                @endforeach
+                                            </select>
+                                        @endif
+
+                                        @php $inStockSerials = $product->serials; @endphp
+                                        @if ($showSerialPicker && $inStockSerials->isNotEmpty())
+                                            <select name="serial_ids[]" required aria-label="Serial for {{ $product->name }}" class="w-full min-w-0 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-2 py-1.5 text-[11px] font-semibold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                                                <option value="" disabled selected>Serial (required)</option>
+                                                @foreach ($inStockSerials as $serial)
+                                                    <option value="{{ $serial->id }}">{{ $serial->serial_number }}</option>
+                                                @endforeach
+                                            </select>
+                                        @endif
+
+                                        @if ($product->modifierGroups->isNotEmpty())
+                                            <div class="flex flex-wrap gap-1" role="group" aria-label="Add-ons for {{ $product->name }}">
+                                                @foreach ($product->modifierGroups as $group)
                                                     @foreach ($group->options as $option)
                                                         @if ($option->is_active)
-                                                            <option value="{{ $option->id }}">{{ $option->name }} (+{{ number_format((float) $option->price_adjustment, 2) }})</option>
+                                                            <label class="cursor-pointer" title="{{ $group->name }}: {{ $option->name }}">
+                                                                <input type="checkbox" name="modifiers[]" value="{{ $option->id }}" class="peer sr-only">
+                                                                <span class="inline-block rounded-full border border-kd-outline/30 bg-kd-surface-low px-1.5 py-0.5 text-[10px] font-semibold text-kd-secondary-text transition peer-checked:border-kd-primary peer-checked:bg-kd-primary peer-checked:text-white">{{ $option->name }}@if ((float) $option->price_adjustment > 0) +{{ number_format((float) $option->price_adjustment, 2) }}@endif</span>
+                                                            </label>
                                                         @endif
                                                     @endforeach
-                                                </optgroup>
-                                            @endforeach
-                                        </select>
-                                    @endif
-                                    <button type="submit" @disabled(! $canAdd)
-                                            class="min-h-[44px] w-full rounded-md bg-[#1769E8] px-2 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
-                                        Add
-                                    </button>
-                                </form>
-                            </div>
+                                                @endforeach
+                                            </div>
+                                        @endif
+
+                                        <button type="submit" @disabled(! $canAdd)
+                                                class="kd-compact-btn flex h-8 w-full items-center justify-center gap-1 rounded-lg bg-kd-primary text-[13px] font-bold text-white transition hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-300">
+                                            <span class="material-symbols-outlined text-[16px]">add</span>
+                                            Add
+                                        </button>
+                                    </form>
+                                </div>
+                            </article>
                         @empty
-                            <div class="col-span-full rounded-xl border border-dashed border-[#E1E7F0] p-8 text-center text-sm text-[#667085]">
+                            <div class="col-span-full rounded-xl border border-dashed border-kd-outline/40 bg-white p-8 text-center text-sm text-kd-secondary-text">
                                 No active products match your search.
                             </div>
                         @endforelse
@@ -173,233 +267,259 @@
                 </div>
             </section>
 
-            <aside id="pos-cart" class="col-span-12 flex flex-col rounded-2xl border border-[#E1E7F0] bg-white shadow-sm {{ $cartColumnClass }} lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)] lg:overflow-hidden">
-                <div class="shrink-0 border-b border-[#E1E7F0] p-4">
-                    <div class="flex items-center justify-between gap-2">
-                        <h2 class="text-[18px] font-bold text-[#172033]">Cart ({{ count($cart['lines']) }})</h2>
-                        <div class="flex items-center gap-2">
-                            @if ($cart['lines'] !== [])
-                                <form method="POST" action="{{ route('pos.cart.clear') }}" data-confirm="Clear all items from the cart?">
-                                    @csrf
-                                    <button type="submit" class="min-h-[44px] px-1 text-sm font-medium text-[#667085] hover:text-[#DC2626]">Clear</button>
-                                </form>
-                            @endif
-                            <button type="button" id="pos-cart-close" class="inline-flex min-h-[44px] items-center rounded-lg border border-[#E1E7F0] px-3 text-sm font-medium text-[#172033] lg:hidden">Close</button>
-                        </div>
+            {{-- Right: order ticket and payment actions. --}}
+            <aside id="pos-cart" class="flex w-full flex-col rounded-2xl border border-kd-outline/25 bg-kd-surface-low shadow-sm xl:sticky xl:top-0 xl:max-h-[calc(100vh-1.5rem)] xl:w-[380px] xl:shrink-0 xl:overflow-hidden">
+                <div class="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-4">
+                    <div class="min-w-0">
+                        <h2 class="text-xl font-extrabold text-kd-on-surface">Cart ({{ count($cart['lines']) }})</h2>
+                        <p class="truncate text-xs text-kd-secondary-text">
+                            Current: <span class="font-semibold text-kd-on-surface">{{ $customer?->name ?? 'Walk-in customer' }}</span>
+                        </p>
                     </div>
+                    <div class="flex items-center gap-1">
+                        @if ($cart['lines'] !== [])
+                            <form method="POST" action="{{ route('pos.cart.clear') }}" data-confirm="Clear all items from the cart?">
+                                @csrf
+                                <button type="submit" class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-kd-outline/30 bg-white text-kd-secondary-text transition hover:border-red-200 hover:text-red-600" title="Clear cart" aria-label="Clear cart">
+                                    <span class="material-symbols-outlined text-[20px]">delete</span>
+                                </button>
+                            </form>
+                        @endif
+                        <button type="button" id="pos-cart-close" class="inline-flex min-h-[44px] items-center rounded-lg border border-kd-outline/30 bg-white px-3 text-sm font-semibold text-kd-on-surface lg:hidden">Close</button>
+                    </div>
+                </div>
 
-                    <form method="POST" action="{{ route('pos.customer') }}" class="pos-customer-form mt-3 flex gap-2">
+                <div class="shrink-0 px-4 pb-2">
+                    <form method="POST" action="{{ route('pos.customer') }}" class="pos-customer-form flex gap-2">
                         @csrf
-                        <select name="customer_id" class="w-full min-w-0 flex-1 rounded-xl border border-[#E1E7F0] bg-white px-3 py-2 text-sm focus:border-[#1769E8] focus:outline-none">
+                        <select name="customer_id" class="w-full min-w-0 flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm text-kd-on-surface focus:border-kd-primary-soft focus:outline-none">
                             <option value="">Walk-in customer</option>
                             @foreach ($customers as $option)
                                 <option value="{{ $option->id }}" @selected($customer && $customer->id === $option->id)>{{ $option->name }}{{ $option->mobile ? ' ('.$option->mobile.')' : '' }}</option>
                             @endforeach
                         </select>
-                        <button type="submit" class="rounded-xl border border-[#E1E7F0] bg-white px-3 py-2 text-sm font-medium text-[#172033] hover:bg-slate-50">Set</button>
+                        <button type="submit" class="rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-semibold text-kd-on-surface hover:bg-kd-surface-container">Set</button>
                     </form>
-                    <p class="mt-2 text-xs text-[#667085]">
-                        Current: <span class="font-medium text-[#172033]">{{ $customer?->name ?? 'Walk-in customer' }}</span>
-                        @if ($tenantContext->hasPermission('customers.create'))
-                            <button type="button" onclick="document.getElementById('quick-customer').classList.toggle('hidden')" class="ml-2 text-[#1769E8] hover:underline">Quick add</button>
-                        @endif
-                    </p>
-
                     @if ($tenantContext->hasPermission('customers.create'))
-                        <div id="quick-customer" class="mt-2 hidden rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] p-3">
+                        <button type="button" onclick="document.getElementById('quick-customer').classList.toggle('hidden')" class="mt-2 inline-flex items-center gap-1 text-xs font-bold text-kd-primary hover:underline">
+                            <span class="material-symbols-outlined text-[16px]">person_add</span>
+                            Quick add customer
+                        </button>
+                        <div id="quick-customer" class="mt-2 hidden rounded-xl border border-kd-outline/25 bg-white p-3">
                             <form method="POST" action="{{ route('customers.store') }}" class="grid gap-2">
                                 @csrf
                                 <input type="hidden" name="select_for_pos" value="1">
-                                <input name="name" type="text" required placeholder="Name" maxlength="120" class="rounded-lg border border-[#E1E7F0] px-3 py-2 text-sm focus:border-[#1769E8] focus:outline-none">
-                                <input name="mobile" type="text" placeholder="Mobile (optional)" maxlength="30" class="rounded-lg border border-[#E1E7F0] px-3 py-2 text-sm focus:border-[#1769E8] focus:outline-none">
-                                <button type="submit" class="rounded-lg bg-[#172033] px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800">Add and select</button>
+                                <input name="name" type="text" required placeholder="Name" maxlength="120" class="rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                                <input name="mobile" type="text" placeholder="Mobile (optional)" maxlength="30" class="rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                                <button type="submit" class="rounded-lg bg-kd-on-surface px-3 py-2 text-sm font-bold text-white hover:opacity-90">Add and select</button>
                             </form>
                         </div>
                     @endif
                 </div>
 
-                <div class="min-h-[120px] flex-1 overflow-y-auto p-4 lg:min-h-0 lg:flex-1 lg:overflow-auto">
+                <div class="min-h-[120px] flex-1 overflow-y-auto px-4 pb-6 kd-scrollbar-hide lg:min-h-0 lg:flex-1 lg:overflow-auto">
                     @if ($cart['lines'] === [])
-                        <p class="text-sm text-[#667085]">The cart is empty. Scan a barcode or add a product.</p>
+                        <div class="kd-ticket rounded-t-xl bg-white p-6 text-center shadow-sm">
+                            <span class="material-symbols-outlined text-[32px] text-kd-secondary-text/50">receipt_long</span>
+                            <p class="mt-1 text-sm text-kd-secondary-text">The cart is empty. Scan a barcode or add a product.</p>
+                        </div>
                     @else
-                        <div class="space-y-2">
-                            @foreach ($cart['lines'] as $line)
-                                <div class="rounded-xl border border-[#E1E7F0] p-2">
-                                    <form method="POST" action="{{ route('pos.cart.update') }}" class="pos-update-form flex flex-nowrap items-center gap-2">
-                                        @csrf
-                                        <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
-                                        <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
-                                        <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
-                                        <div class="flex min-w-0 flex-1 items-center gap-2">
-                                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3F6FC] text-xs font-bold text-[#667085]">
-                                                {{ strtoupper(substr($line['name'], 0, 2)) }}
+                        <div class="kd-ticket rounded-t-xl bg-white p-3 shadow-sm">
+                            <div class="space-y-3">
+                                @foreach ($cart['lines'] as $line)
+                                    <div class="pos-cart-line">
+                                        <form method="POST" action="{{ route('pos.cart.update') }}" class="pos-update-form grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:flex lg:flex-nowrap lg:gap-2">
+                                            @csrf
+                                            <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
+                                            <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
+                                            <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
+                                            <div class="order-1 flex min-w-0 items-center gap-2 lg:flex-1">
+                                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-kd-primary-soft/15 text-xs font-extrabold text-kd-primary">
+                                                    {{ strtoupper(substr($line['name'], 0, 2)) }}
+                                                </div>
+                                                <div class="min-w-0 flex-1">
+                                                    <p class="truncate text-sm font-bold text-kd-on-surface">
+                                                        {{ $line['name'] }}
+                                                        @unless ($line['is_active'])
+                                                            <span class="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-medium text-amber-800">Inactive</span>
+                                                        @endunless
+                                                    </p>
+                                                    <p class="truncate text-[11px] text-kd-secondary-text">{{ number_format($line['price'], 2) }} {{ $business->currency }} / {{ $line['unit'] }}</p>
+                                                    @if (! empty($line['modifiers']))
+                                                        <div class="mt-1 flex flex-wrap gap-1">
+                                                            @foreach ((array) $line['modifiers'] as $modifier)
+                                                                <span class="rounded-sm bg-kd-surface-low px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-kd-secondary-text">{{ is_array($modifier) ? ($modifier['name'] ?? '') : $modifier }}</span>
+                                                            @endforeach
+                                                        </div>
+                                                    @endif
+                                                </div>
                                             </div>
-                                            <div class="min-w-0 flex-1">
-                                                <p class="truncate text-sm font-semibold text-[#172033]">
-                                                    {{ $line['name'] }}
-                                                    @unless ($line['is_active'])
-                                                        <span class="ml-1 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-medium text-amber-800">Inactive</span>
-                                                    @endunless
-                                                </p>
-                                                <p class="truncate text-[11px] text-[#667085]">{{ number_format($line['price'], 2) }} {{ $business->currency }} / {{ $line['unit'] }}</p>
+                                            <button type="button" class="pos-remove-trigger kd-qty-btn order-2 flex h-9 w-9 shrink-0 items-center justify-center justify-self-end text-kd-secondary-text transition hover:text-red-600 lg:order-5" aria-label="Remove"
+                                                    data-remove-line="{{ $line['line_key'] }}" data-remove-product="{{ $line['product_id'] }}" data-remove-variant="{{ $line['variant_id'] }}">
+                                                <span class="material-symbols-outlined text-[19px]">close</span>
+                                            </button>
+                                            <div class="order-3 col-start-1 flex flex-wrap items-center gap-1.5 lg:order-2 lg:col-auto lg:shrink-0 lg:gap-1">
+                                                <div class="flex items-center gap-1">
+                                                    <button type="button" data-qty-step="-1" aria-label="Decrease quantity"
+                                                            class="kd-qty-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-kd-outline/25 bg-kd-surface-low text-base font-bold text-kd-primary transition hover:bg-white lg:h-8 lg:w-8">&minus;</button>
+                                                    <input name="quantity" type="number" step="0.001" min="0" inputmode="decimal" aria-label="Quantity" value="{{ rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.') }}"
+                                                           class="h-9 w-14 rounded-lg border border-kd-outline/25 bg-kd-surface-low px-1 text-center text-sm font-bold text-kd-on-surface focus:border-kd-primary-soft focus:bg-white focus:outline-none lg:h-8 lg:w-12">
+                                                    <button type="button" data-qty-step="1" aria-label="Increase quantity"
+                                                            class="kd-qty-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-kd-outline/25 bg-kd-surface-low text-base font-bold text-kd-primary transition hover:bg-white lg:h-8 lg:w-8">+</button>
+                                                </div>
+                                                @if ($tenantContext->hasPermission('sales.discount'))
+                                                    <input name="discount" type="number" step="0.01" min="0" inputmode="decimal" aria-label="Discount" value="{{ number_format($line['discount'], 2, '.', '') }}"
+                                                           class="h-9 w-16 rounded-lg border border-kd-outline/25 bg-kd-surface-low px-1 text-center text-xs focus:border-kd-primary-soft focus:bg-white focus:outline-none lg:h-8 lg:w-14" title="Discount">
+                                                @endif
                                             </div>
-                                        </div>
-                                        <div class="flex shrink-0 items-center gap-1">
-                                            <button type="button" data-qty-step="-1" aria-label="Decrease quantity"
-                                                    class="h-8 w-8 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-sm font-semibold text-[#172033] hover:bg-slate-100">&minus;</button>
-                                            <input name="quantity" type="number" step="0.001" min="0" value="{{ rtrim(rtrim(number_format($line['quantity'], 3, '.', ''), '0'), '.') }}"
-                                                   class="h-8 w-12 rounded-lg border border-[#E1E7F0] bg-white px-1 text-center text-sm focus:border-[#1769E8] focus:outline-none">
-                                            <button type="button" data-qty-step="1" aria-label="Increase quantity"
-                                                    class="h-8 w-8 shrink-0 rounded-lg border border-[#E1E7F0] bg-white text-sm font-semibold text-[#172033] hover:bg-slate-100">+</button>
-                                        </div>
-                                        @if ($tenantContext->hasPermission('sales.discount'))
-                                            <input name="discount" type="number" step="0.01" min="0" value="{{ number_format($line['discount'], 2, '.', '') }}"
-                                                   class="h-8 w-16 shrink-0 rounded-lg border border-[#E1E7F0] bg-white px-1 text-center text-xs focus:border-[#1769E8] focus:outline-none" title="Discount">
-                                        @endif
-                                        <div class="shrink-0 text-right">
-                                            <p class="text-sm font-bold text-[#172033]">{{ number_format($line['line_total'], 2) }}</p>
-                                        </div>
-                                        <button type="button" class="pos-remove-trigger shrink-0 text-[#DC2626] hover:text-red-700" aria-label="Remove"
-                                                data-remove-line="{{ $line['line_key'] }}" data-remove-product="{{ $line['product_id'] }}" data-remove-variant="{{ $line['variant_id'] }}">
-                                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                                        </button>
-                                    </form>
-                                    <form method="POST" action="{{ route('pos.cart.remove') }}" class="pos-remove-form hidden">
-                                        @csrf
-                                        <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
-                                        <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
-                                        <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
-                                    </form>
-                                </div>
-                            @endforeach
+                                            <div class="order-4 text-right lg:order-3 lg:shrink-0">
+                                                <p class="text-sm font-extrabold text-kd-on-surface">{{ number_format($line['line_total'], 2) }}</p>
+                                            </div>
+                                        </form>
+                                        <form method="POST" action="{{ route('pos.cart.remove') }}" class="pos-remove-form hidden">
+                                            @csrf
+                                            <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
+                                            <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
+                                            <input type="hidden" name="variant_id" value="{{ $line['variant_id'] }}">
+                                        </form>
+                                    </div>
+                                    @if (! $loop->last)
+                                        <div class="border-t border-dashed border-kd-outline/50"></div>
+                                    @endif
+                                @endforeach
+                            </div>
                         </div>
                     @endif
                 </div>
 
-                <div class="shrink-0 border-t border-[#E1E7F0] p-4">
-                    @if ($isRestaurantTemplate)
-                        @php
-                            $orderTypeChosen = session()->has('pos_order_type') && in_array(session('pos_order_type'), ['dine_in', 'takeaway', 'delivery'], true);
-                            $currentOrderType = session('pos_order_type', 'dine_in');
-                            $currentTableId = session('pos_restaurant_table_id');
-                            $currentTable = collect($restaurantTables)->firstWhere('id', (int) $currentTableId);
-                            $orderTypeLabels = ['dine_in' => 'Dine-in', 'takeaway' => 'Takeaway', 'delivery' => 'Delivery'];
-                        @endphp
-                        @if (count($cart['lines']) > 0 && $orderTypeChosen)
-                            <div class="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] px-3 py-2 text-sm">
-                                <span class="font-medium text-[#172033]">
-                                    {{ $orderTypeLabels[$currentOrderType] ?? 'Dine-in' }}
-                                    @if ($currentOrderType === 'dine_in' && $currentTable)
-                                        &middot; {{ $currentTable->name }}
-                                    @endif
-                                </span>
-                                <button type="button" data-open-order-type class="min-h-[36px] text-xs font-semibold text-[#1769E8] hover:underline">Change</button>
-                            </div>
-                        @endif                    @endif
-                    <dl class="space-y-1.5 text-sm">
-                        <div class="flex justify-between text-[#667085]"><dt>Subtotal</dt><dd>{{ number_format($cart['subtotal'], 2) }}</dd></div>
-                        <div class="flex justify-between text-[#667085]"><dt>Discount</dt><dd>-{{ number_format($cart['discount_total'], 2) }}</dd></div>
-                        <div class="flex justify-between text-[#667085]"><dt>Tax</dt><dd>{{ number_format($cart['tax_total'], 2) }}</dd></div>
-                        <div class="flex justify-between border-t border-[#E1E7F0] pt-2 text-[28px] font-bold text-[#172033]"><dt>Total</dt><dd>{{ number_format($cart['total'], 2) }} {{ $business->currency }}</dd></div>
+                <div class="shrink-0 rounded-b-2xl bg-kd-surface-high/70 p-4">
+                    @if ($restaurantFlow && count($cart['lines']) > 0 && $orderTypeChosen)
+                        <div class="mb-3 flex items-center justify-between gap-2 rounded-xl border border-kd-outline/25 bg-white px-3 py-2 text-sm">
+                            <span class="font-semibold text-kd-on-surface">
+                                {{ $orderTypeLabels[$currentOrderType] ?? 'Dine-in' }}
+                                @if ($currentOrderType === 'dine_in' && $currentTable)
+                                    &middot; {{ $currentTable->name }}
+                                @endif
+                            </span>
+                            <button type="button" data-open-order-type class="min-h-[36px] text-xs font-bold text-kd-primary hover:underline">Change</button>
+                        </div>
+                    @endif
+
+                    <dl class="space-y-1 text-sm">
+                        <div class="flex justify-between text-kd-secondary-text"><dt>Subtotal</dt><dd class="font-semibold">{{ number_format($cart['subtotal'], 2) }}</dd></div>
+                        <div class="flex justify-between text-kd-secondary-text"><dt>Discount</dt><dd class="font-semibold">-{{ number_format($cart['discount_total'], 2) }}</dd></div>
+                        <div class="flex justify-between text-kd-secondary-text"><dt>Tax</dt><dd class="font-semibold">{{ number_format($cart['tax_total'], 2) }}</dd></div>
+                        <div class="flex items-center justify-between border-t border-kd-outline/40 pt-2 text-kd-on-surface">
+                            <dt class="text-lg font-bold">Total</dt>
+                            <dd class="text-2xl font-extrabold text-kd-primary">{{ number_format($cart['total'], 2) }} {{ $business->currency }}</dd>
+                        </div>
                     </dl>
 
                     @if ($tenantContext->hasPermission('sales.hold'))
-                        <form method="POST" action="{{ route('pos.hold') }}" class="pos-hold-form mt-4 flex gap-2">
+                        <form method="POST" action="{{ route('pos.hold') }}" class="pos-hold-form mt-3 flex gap-2">
                             @csrf
-                            <input name="note" type="text" placeholder="{{ $holdNotePlaceholder }}" maxlength="255" class="min-w-0 flex-1 rounded-xl border border-[#E1E7F0] bg-white px-3 py-2 text-sm focus:border-[#1769E8] focus:outline-none">
-                            <button type="submit" class="shrink-0 rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-[15px] font-semibold text-[#172033] hover:bg-slate-50">Hold order</button>
+                            <input name="note" type="text" placeholder="{{ $holdNotePlaceholder }}" maxlength="255" class="min-w-0 flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm focus:border-kd-primary-soft focus:outline-none">
+                            <button type="submit" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">
+                                <span class="material-symbols-outlined text-[18px]">pause_circle</span>
+                                Hold order
+                            </button>
                         </form>
                     @endif
 
-                    @if ($isRestaurantTemplate)
-                        <form method="POST" action="{{ route('pos.send-kitchen') }}" class="pos-send-kitchen-form mt-3">
+                    @if ($restaurantFlow)
+                        <form method="POST" action="{{ route('pos.send-kitchen') }}" class="pos-send-kitchen-form mt-2">
                             @csrf
-                            <button type="submit" class="block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
+                            <button type="submit" class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-kd-primary/30 bg-white px-3 py-2.5 text-sm font-bold text-kd-primary hover:bg-kd-primary/5">
+                                <span class="material-symbols-outlined text-[19px]">room_service</span>
                                 Send to Kitchen / Create KOT
                             </button>
                         </form>
                         @php($kotId = session('pos_pending_kitchen_order_id') ?: session('pos_last_kitchen_order_id'))
                         <a id="pos-print-kot" href="{{ $kotId ? route('restaurant.orders.kot', $kotId) : '#' }}" target="_blank" rel="noopener"
-                           class="mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50 {{ $kotId ? '' : 'hidden' }}">
+                           class="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-kd-outline/30 bg-white px-3 py-2.5 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low {{ $kotId ? '' : 'hidden' }}">
+                            <span class="material-symbols-outlined text-[19px]">receipt</span>
                             Print KOT
                         </a>
                     @elseif (session('pos_last_kitchen_order_id'))
                         <a href="{{ route('restaurant.orders.kot', session('pos_last_kitchen_order_id')) }}" target="_blank"
-                           class="mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50">
+                           class="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-kd-outline/30 bg-white px-3 py-2.5 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">
                             Print KOT
                         </a>
                     @endif
-                    <a href="{{ route('pos.payment') }}" class="mt-3 block w-full rounded-xl bg-[#16A34A] px-4 py-3 text-center text-[15px] font-bold text-white hover:bg-green-700">
-                        Proceed to payment
+
+                    <a href="{{ route('pos.payment') }}" class="mt-2 flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-kd-primary-soft px-4 text-base font-extrabold text-white shadow-md transition hover:opacity-90 active:scale-[0.98]">
+                        Proceed to Payment
+                        <span class="material-symbols-outlined">arrow_forward</span>
                     </a>
                 </div>
             </aside>
         </div>
 
-        <div id="pos-cart-backdrop" class="fixed inset-0 z-[65] hidden bg-slate-900/50 lg:hidden"></div>
+        <div id="pos-cart-backdrop" class="fixed inset-0 z-[65] hidden bg-kd-on-surface/50 lg:hidden"></div>
 
         {{-- Mobile cart bar: always reachable on small screens --}}
-        <div class="fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 border-t border-[#E1E7F0] bg-white px-3 py-2 shadow-[0_-4px_16px_rgba(15,23,42,0.10)] lg:hidden">
-            <button type="button" id="pos-cart-open" class="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-[#E1E7F0] bg-[#F3F6FC] px-3 text-left">
-                <span class="shrink-0 text-sm font-semibold text-[#172033]">Cart ({{ count($cart['lines']) }})</span>
-                <span class="truncate text-base font-bold text-[#1769E8]">{{ number_format($cart['total'], 2) }} {{ $business->currency }}</span>
+        <div id="pos-mobile-bar" class="fixed inset-x-0 bottom-0 z-40 flex items-center gap-2 border-t border-kd-outline/30 bg-white px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.10)] lg:hidden">
+            <button type="button" id="pos-cart-open" class="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-kd-outline/25 bg-kd-surface-low px-3 text-left">
+                <span class="shrink-0 text-sm font-bold text-kd-on-surface">Cart ({{ count($cart['lines']) }})</span>
+                <span class="truncate text-base font-extrabold text-kd-primary">{{ number_format($cart['total'], 2) }} {{ $business->currency }}</span>
             </button>
-            <a href="{{ route('pos.payment') }}" class="flex min-h-[48px] shrink-0 items-center justify-center rounded-xl bg-[#16A34A] px-4 text-sm font-bold text-white hover:bg-green-700">Pay</a>
+            <a href="{{ route('pos.payment') }}" class="flex min-h-[48px] shrink-0 items-center justify-center rounded-xl bg-kd-primary-soft px-4 text-sm font-bold text-white hover:opacity-90">Pay</a>
         </div>
     </div>
 
-    @if ($isRestaurantTemplate)
-        <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-order-type-title">
-            <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-                <h3 id="pos-order-type-title" class="text-base font-semibold text-[#172033]">How will this order be served?</h3>
-                <p class="mt-1 text-sm text-[#667085]">Choose an order type to start the order.</p>
+    @if ($restaurantFlow)
+        <div id="pos-order-type-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-kd-on-surface/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="pos-order-type-title">
+            <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+                <h3 id="pos-order-type-title" class="text-lg font-extrabold text-kd-on-surface">How will this order be served?</h3>
+                <p class="mt-1 text-sm text-kd-secondary-text">Choose an order type to start the order.</p>
                 <div class="mt-4 grid gap-2">
-                    <button type="button" data-order-type="dine_in" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#1769E8] px-4 text-sm font-semibold text-white hover:bg-blue-700">
-                        <span aria-hidden="true">&#127869;</span> Dine-in
+                    <button type="button" data-order-type="dine_in" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-kd-primary-soft px-4 text-sm font-bold text-white hover:opacity-90">
+                        <span class="material-symbols-outlined">restaurant</span> Dine-in
                     </button>
-                    <button type="button" data-order-type="takeaway" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">
-                        <span aria-hidden="true">&#128717;</span> Takeaway
+                    <button type="button" data-order-type="takeaway" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-kd-outline/40 bg-white px-4 text-sm font-bold text-kd-on-surface hover:border-kd-primary-soft hover:bg-kd-primary-soft/5">
+                        <span class="material-symbols-outlined">takeout_dining</span> Takeaway
                     </button>
-                    <button type="button" data-order-type="delivery" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#E1E7F0] bg-white px-4 text-sm font-semibold text-[#172033] hover:bg-slate-50">
-                        <span aria-hidden="true">&#128666;</span> Delivery
+                    <button type="button" data-order-type="delivery" class="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-kd-outline/40 bg-white px-4 text-sm font-bold text-kd-on-surface hover:border-kd-primary-soft hover:bg-kd-primary-soft/5">
+                        <span class="material-symbols-outlined">delivery_dining</span> Delivery
                     </button>
                 </div>
-                <button type="button" data-close-modal class="mt-3 min-h-[44px] w-full text-sm text-[#667085] hover:underline">Cancel</button>
+                <button type="button" data-close-modal class="mt-3 min-h-[44px] w-full text-sm font-semibold text-kd-secondary-text hover:underline">Cancel</button>
             </div>
         </div>
 
-        <div id="pos-table-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-table-title">
-            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <div id="pos-table-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-kd-on-surface/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="pos-table-title">
+            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
                 <div class="flex items-center justify-between">
-                    <h3 id="pos-table-title" class="text-base font-semibold text-[#172033]">Select a table</h3>
-                    <button type="button" data-close-modal class="text-sm text-[#667085] hover:underline">Cancel</button>
+                    <h3 id="pos-table-title" class="text-lg font-extrabold text-kd-on-surface">Select a table</h3>
+                    <button type="button" data-close-modal class="text-sm font-semibold text-kd-secondary-text hover:underline">Cancel</button>
                 </div>
-                <p class="mt-1 text-sm text-[#667085]">Dine-in orders need a table.</p>
+                <p class="mt-1 text-sm text-kd-secondary-text">Select a table for Dine-in, or skip for no table.</p>
                 <div class="mt-4 grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
                     @forelse ($restaurantTables as $table)
                         <button type="button" data-table-id="{{ $table->id }}" data-table-name="{{ $table->name }}"
-                                class="min-h-[52px] rounded-xl border border-[#E1E7F0] bg-white px-2 py-2 text-sm font-semibold text-[#172033] hover:border-[#1769E8] hover:bg-blue-50">
+                                class="min-h-[52px] rounded-xl border border-kd-outline/40 bg-white px-2 py-2 text-sm font-bold text-kd-on-surface hover:border-kd-primary-soft hover:bg-kd-primary-soft/5">
                             {{ $table->name }}
                         </button>
                     @empty
-                        <p class="col-span-full rounded-xl border border-dashed border-[#E1E7F0] p-4 text-center text-sm text-[#667085]">No tables are set up for this branch.</p>
+                        <p class="col-span-full rounded-xl border border-dashed border-kd-outline/40 bg-kd-surface-low p-4 text-center text-sm text-kd-secondary-text">No tables are set up for this branch.</p>
                     @endforelse
                 </div>
+                <button type="button" data-table-skip class="mt-3 min-h-[44px] w-full rounded-xl border border-kd-outline/40 bg-white text-sm font-semibold text-kd-secondary-text hover:bg-kd-surface-low">No table (skip)</button>
             </div>
         </div>
 
-        <div id="pos-delivery-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pos-delivery-title">
-            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <div id="pos-delivery-modal" class="fixed inset-0 z-[85] hidden items-center justify-center bg-kd-on-surface/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="pos-delivery-title">
+            <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
                 <div class="flex items-center justify-between">
-                    <h3 id="pos-delivery-title" class="text-base font-semibold text-[#172033]">Delivery details</h3>
-                    <button type="button" data-close-modal class="text-sm text-[#667085] hover:underline">Cancel</button>
+                    <h3 id="pos-delivery-title" class="text-lg font-extrabold text-kd-on-surface">Delivery details</h3>
+                    <button type="button" data-close-modal class="text-sm font-semibold text-kd-secondary-text hover:underline">Cancel</button>
                 </div>
                 <div class="mt-4 grid gap-2">
-                    <input id="pos-delivery-phone" type="text" maxlength="30" placeholder="Phone number" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                    <input id="pos-delivery-address" type="text" maxlength="500" placeholder="Delivery address" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
-                    <input id="pos-delivery-charge" type="number" step="0.01" min="0" placeholder="Delivery charge (optional)" class="rounded-xl border border-[#E1E7F0] px-3 py-2.5 text-sm focus:border-[#1769E8] focus:outline-none">
+                    <input id="pos-delivery-phone" type="text" maxlength="30" placeholder="Phone number" class="rounded-xl border border-kd-outline/40 bg-kd-surface-low px-3 py-2.5 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                    <input id="pos-delivery-address" type="text" maxlength="500" placeholder="Delivery address" class="rounded-xl border border-kd-outline/40 bg-kd-surface-low px-3 py-2.5 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">
+                    <input id="pos-delivery-charge" type="number" step="0.01" min="0" placeholder="Delivery charge (optional)" class="rounded-xl border border-kd-outline/40 bg-kd-surface-low px-3 py-2.5 text-sm focus:border-kd-primary-soft focus:bg-white focus:outline-none">
                 </div>
-                <button type="button" id="pos-delivery-confirm" class="mt-4 min-h-[48px] w-full rounded-xl bg-[#1769E8] px-4 text-sm font-semibold text-white hover:bg-blue-700">Continue</button>
+                <button type="button" id="pos-delivery-confirm" class="mt-4 min-h-[48px] w-full rounded-xl bg-kd-primary-soft px-4 text-sm font-bold text-white hover:opacity-90">Continue</button>
             </div>
         </div>
     @endif
@@ -412,150 +532,216 @@
 
             const quickCustomer = document.getElementById('quick-customer');
 
-            // Mobile cart bottom sheet
-            const cart = document.getElementById('pos-cart');
-            const cartBackdrop = document.getElementById('pos-cart-backdrop');
-
-            function openCart() {
-                if (!cart) return;
-                if (window.innerWidth >= 1024) return;
-                cart.classList.add('is-open');
-                if (cartBackdrop) cartBackdrop.classList.remove('hidden');
-                document.body.classList.add('pos-cart-open');
-            }
-
-            function closeCart() {
-                if (!cart) return;
-                cart.classList.remove('is-open');
-                if (cartBackdrop) cartBackdrop.classList.add('hidden');
-                document.body.classList.remove('pos-cart-open');
-            }
-
-            document.getElementById('pos-cart-open')?.addEventListener('click', openCart);
-            document.getElementById('pos-cart-close')?.addEventListener('click', closeCart);
-            cartBackdrop?.addEventListener('click', closeCart);
-            window.matchMedia('(min-width: 1024px)').addEventListener('change', function (e) {
-                if (e.matches) closeCart();
-            });
-
-
-            // Auto-submit cart update form on manual quantity/discount change
-            document.querySelectorAll('.pos-update-form').forEach(function (form) {
-                form.querySelectorAll('input[name="quantity"], input[name="discount"]').forEach(function (input) {
-                    input.addEventListener('change', function () {
-                        submitCartForm(form);
-                    });
-                });
-            });
-
-            // AJAX cart helpers: update DOM without full page reload
             function csrfToken() {
                 return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || document.querySelector('input[name="_token"]')?.value || '';
             }
 
-            async function refreshCart() {
-                try {
-                    const res = await fetch(window.location.href, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-                    const html = await res.text();
-                    const doc = new DOMParser().parseFromString(html, 'text/html');
-                    const newCart = doc.getElementById('pos-cart');
-                    const oldCart = document.getElementById('pos-cart');
-                    if (newCart && oldCart) {
-                        const scroller = oldCart.querySelector('.overflow-y-auto');
-                        const scrollTop = scroller ? scroller.scrollTop : 0;
-                        oldCart.replaceWith(newCart);
-                        const newScroller = newCart.querySelector('.overflow-y-auto');
-                        if (newScroller) newScroller.scrollTop = scrollTop;
-                    }
-                    // Update mobile cart bar total if present
-                    const newMobile = doc.querySelector('.fixed.inset-x-0.bottom-0');
-                    const oldMobile = document.querySelector('.fixed.inset-x-0.bottom-0');
-                    if (newMobile && oldMobile) oldMobile.replaceWith(newMobile);
-                } catch (e) { /* fallback: reload */ window.location.reload(); }
-            }
-
-            async function submitCartForm(form) {
-                const btn = form.querySelector('button[type="submit"]');
-                if (btn) btn.disabled = true;
-                try {
-                    const fd = new FormData(form);
-                    const res = await fetch(form.action, {
-                        method: 'POST',
-                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
-                        body: fd,
-                    });
-                    if (!res.ok) throw new Error('request failed');
-                    await refreshCart();
-                    rebindCartHandlers();
-                } catch (e) { window.location.reload(); }
-                finally { if (btn) btn.disabled = false; }
-            }
-
-            function rebindCartHandlers() {
-                // Re-bind qty step buttons (already delegated via document, ok)
-                document.querySelectorAll('.pos-update-form').forEach(function (form) {
-                    form.querySelectorAll('input[name="quantity"], input[name="discount"]').forEach(function (input) {
-                        input.addEventListener('change', function () { submitCartForm(form); });
-                    });
-                });
-                document.querySelectorAll('.pos-remove-form').forEach(function (form) {
-                    form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
-                });
-            }
-
-            // Convert remove forms to AJAX
-            document.querySelectorAll('form[action*="cart/remove"]').forEach(function (form) {
-                form.classList.add('pos-remove-form');
-                form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
-            });
-
-            // Wire remove trigger buttons to their hidden remove forms
-            document.addEventListener('click', function (event) {
-                const btn = event.target.closest('.pos-remove-trigger');
-                if (!btn) return;
-                const card = btn.closest('.rounded-xl');
-                const form = card ? card.querySelector('.pos-remove-form') : null;
-                if (form) { event.preventDefault(); submitCartForm(form); }
-            });
-
-            // Convert add-to-cart forms to AJAX (restaurant popup handles via button click)
-            document.querySelectorAll('.pos-add-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) {
-                    if (e.defaultPrevented) return;
-                    e.preventDefault();
-                    submitCartForm(form);
-                });
-            });
-
-            // Convert customer selection form to AJAX
-            document.querySelectorAll('.pos-customer-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
-                const sel = form.querySelector('select[name="customer_id"]');
-                if (sel) sel.addEventListener('change', function () { submitCartForm(form); });
-            });
-
-            // Convert hold form to AJAX
-            document.querySelectorAll('.pos-hold-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) { e.preventDefault(); submitCartForm(form); });
-            });
-
-            // Send to Kitchen / Create KOT (AJAX, delegated so it survives cart refresh)
             function showPosMessage(message, isError) {
                 let box = document.getElementById('pos-message');
                 if (!box) {
                     box = document.createElement('div');
                     box.id = 'pos-message';
                     box.setAttribute('role', 'status');
-                    box.className = 'fixed left-1/2 top-4 z-[120] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg';
                     document.body.appendChild(box);
                 }
                 box.textContent = message;
-                box.className = 'fixed left-1/2 top-4 z-[120] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-lg ' + (isError ? 'bg-red-600 text-white' : 'bg-green-600 text-white');
+                box.className = 'fixed left-1/2 top-4 z-[120] flex -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-lg ' + (isError ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white');
                 box.classList.remove('hidden');
                 clearTimeout(window.__posMsgTimer);
                 window.__posMsgTimer = setTimeout(function () { box.classList.add('hidden'); }, 3500);
             }
 
+            // Mobile cart bottom sheet. Query the cart each time because AJAX replaces it.
+            function openCart() {
+                const cart = document.getElementById('pos-cart');
+                if (!cart || window.innerWidth >= 1024) return;
+                cart.classList.add('is-open');
+                document.getElementById('pos-cart-backdrop')?.classList.remove('hidden');
+                document.body.classList.add('pos-cart-open');
+            }
+
+            function closeCart() {
+                document.getElementById('pos-cart')?.classList.remove('is-open');
+                document.getElementById('pos-cart-backdrop')?.classList.add('hidden');
+                document.body.classList.remove('pos-cart-open');
+            }
+
+            document.addEventListener('click', function (event) {
+                if (event.target.closest('#pos-cart-open')) { openCart(); return; }
+                if (event.target.closest('#pos-cart-close')) { closeCart(); return; }
+                if (event.target.closest('#pos-cart-backdrop')) { closeCart(); }
+            });
+
+            window.matchMedia('(min-width: 1024px)').addEventListener('change', function (e) {
+                if (e.matches) closeCart();
+            });
+
+            // Cart requests run one at a time, in tap order, so quick taps never race.
+            let cartChain = Promise.resolve();
+            function queueCartTask(task) {
+                const run = function () { return Promise.resolve().then(task); };
+                cartChain = cartChain.then(run, run);
+                return cartChain;
+            }
+
+            async function refreshCart() {
+                try {
+                    const res = await fetch(window.location.href, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' }, cache: 'no-store' });
+                    if (!res.ok) throw new Error('refresh failed');
+                    const html = await res.text();
+                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                    const newCart = doc.getElementById('pos-cart');
+                    const oldCart = document.getElementById('pos-cart');
+                    if (newCart && oldCart) {
+                        const wasOpen = oldCart.classList.contains('is-open');
+                        const scroller = oldCart.querySelector('.overflow-y-auto');
+                        const scrollTop = scroller ? scroller.scrollTop : 0;
+                        // Keep the mobile bottom sheet open after the cart DOM is replaced.
+                        if (wasOpen) newCart.classList.add('is-open');
+                        oldCart.replaceWith(newCart);
+                        if (wasOpen) {
+                            document.getElementById('pos-cart-backdrop')?.classList.remove('hidden');
+                            document.body.classList.add('pos-cart-open');
+                        } else {
+                            closeCart();
+                        }
+                        const newScroller = newCart.querySelector('.overflow-y-auto');
+                        if (newScroller) newScroller.scrollTop = scrollTop;
+                        // An empty cart means the order is finished: start the next order fresh.
+                        if (newCart.querySelectorAll('.pos-cart-line').length === 0) {
+                            document.dispatchEvent(new CustomEvent('pos:cart-empty'));
+                        }
+                    }
+
+                    // Update the mobile cart bar total if present.
+                    const newMobile = doc.getElementById('pos-mobile-bar');
+                    const oldMobile = document.getElementById('pos-mobile-bar');
+                    if (newMobile && oldMobile) oldMobile.replaceWith(newMobile);
+                } catch (e) {
+                    showPosMessage('Could not refresh the cart. Reload the page to try again.', true);
+                }
+            }
+
+            async function submitCartForm(form, options) {
+                if (!form) return null;
+                const opts = options || {};
+                if (!opts.force && form.dataset.submitting === '1') return null;
+                form.dataset.submitting = '1';
+                const btn = form.querySelector('button[type="submit"]');
+                const originalHtml = btn ? btn.innerHTML : '';
+                if (btn) { btn.disabled = true; }
+                try {
+                    const res = await fetch(form.action, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+                        body: new FormData(form),
+                    });
+                    let data = null;
+                    try { data = await res.json(); } catch (e) { data = null; }
+                    if (!res.ok) {
+                        let message = 'Request failed. Please try again.';
+                        if (data && data.errors) {
+                            const first = Object.values(data.errors)[0];
+                            if (Array.isArray(first) && first.length) message = first[0];
+                        } else if (data && data.message) {
+                            message = data.message;
+                        }
+                        showPosMessage(message, true);
+                        // Restore the server state after a rejected update.
+                        await refreshCart();
+                        return null;
+                    }
+                    if (data && data.message) showPosMessage(data.message, false);
+                    if (opts.resetModifiers) {
+                        form.querySelectorAll('input[type="checkbox"][name="modifiers[]"]').forEach(function (box) { box.checked = false; });
+                    }
+                    await refreshCart();
+                    return data;
+                } catch (e) {
+                    showPosMessage('Network error. Please try again.', true);
+                    return null;
+                } finally {
+                    form.dataset.submitting = '';
+                    if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+                }
+            }
+
+            // Delegated submit handlers: they keep working after the cart or grid is replaced.
+            document.addEventListener('submit', function (event) {
+                const form = event.target;
+                if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+
+                if (form.classList.contains('pos-add-form')) {
+                    event.preventDefault();
+                    submitCartForm(form, { resetModifiers: true });
+                    return;
+                }
+                if (form.classList.contains('pos-update-form') || form.classList.contains('pos-remove-form') || form.classList.contains('pos-customer-form')) {
+                    event.preventDefault();
+                    queueCartTask(function () { return submitCartForm(form, { force: true }); });
+                    return;
+                }
+                if (form.classList.contains('pos-hold-form')) {
+                    event.preventDefault();
+                    submitCartForm(form).then(function (data) {
+                        if (data && data.ok) document.dispatchEvent(new CustomEvent('pos:order-reset'));
+                    });
+                }
+            });
+
+            // Quantity and discount changes update the cart by AJAX.
+            document.addEventListener('change', function (event) {
+                const target = event.target;
+                if (!target || !target.matches) return;
+                if (target.matches('.pos-update-form input[name="quantity"], .pos-update-form input[name="discount"]')) {
+                    const form = target.closest('.pos-update-form');
+                    if (form) queueCartTask(function () { return submitCartForm(form, { force: true }); });
+                    return;
+                }
+                if (target.matches('.pos-customer-form select[name="customer_id"]')) {
+                    const form = target.closest('.pos-customer-form');
+                    if (form) queueCartTask(function () { return submitCartForm(form, { force: true }); });
+                }
+            });
+
+            // Quantity +/- buttons: update the input at once, then send queued requests in tap order.
+            document.addEventListener('click', function (event) {
+                const btn = event.target.closest('[data-qty-step]');
+                if (!btn) return;
+                event.preventDefault();
+                const form = btn.closest('.pos-update-form');
+                if (!form) return;
+                const input = form.querySelector('input[name="quantity"]');
+                if (!input) return;
+                const step = parseFloat(btn.getAttribute('data-qty-step')) || 0;
+                const current = parseFloat(input.value) || 0;
+                const next = Math.max(0, Math.round((current + step) * 1000) / 1000);
+                if (next === current) return;
+                input.value = next;
+                if (form.__qtyQueued) return;
+                form.__qtyQueued = true;
+                queueCartTask(function () {
+                    form.__qtyQueued = false;
+                    return submitCartForm(form, { force: true });
+                });
+            });
+
+            // Remove buttons open the hidden remove form.
+            document.addEventListener('click', function (event) {
+                const btn = event.target.closest('.pos-remove-trigger');
+                if (!btn) return;
+                event.preventDefault();
+                const line = btn.closest('.pos-cart-line');
+                const form = line ? line.querySelector('.pos-remove-form') : null;
+                if (!form || form.__removeQueued) return;
+                form.__removeQueued = true;
+                queueCartTask(function () {
+                    form.__removeQueued = false;
+                    return submitCartForm(form, { force: true });
+                });
+            });
+
+            // Send to Kitchen / Create KOT (AJAX, delegated so it survives cart refresh).
             function showPrintKot(kotUrl) {
                 let link = document.getElementById('pos-print-kot');
                 if (!link) {
@@ -564,20 +750,21 @@
                     anchor.target = '_blank';
                     anchor.rel = 'noopener';
                     anchor.textContent = 'Print KOT';
-                    anchor.className = 'mt-3 block w-full rounded-xl border border-[#E1E7F0] bg-white px-4 py-3 text-center text-[15px] font-bold text-[#172033] hover:bg-slate-50';
+                    anchor.className = 'mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-kd-outline/30 bg-white px-3 py-2.5 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low';
                     const pay = document.querySelector('a[href$="/pos/payment"]');
                     if (pay && pay.parentNode) pay.parentNode.insertBefore(anchor, pay);
                     else document.getElementById('pos-cart')?.appendChild(anchor);
                     link = anchor;
                 }
                 link.href = kotUrl;
+                link.setAttribute('href', kotUrl);
                 link.classList.remove('hidden');
             }
 
-            document.addEventListener('submit', function (e) {
-                const form = e.target.closest('.pos-send-kitchen-form');
+            document.addEventListener('submit', function (event) {
+                const form = event.target.closest('.pos-send-kitchen-form');
                 if (!form) return;
-                e.preventDefault();
+                event.preventDefault();
                 if (form.dataset.submitting === '1') return;
                 form.dataset.submitting = '1';
                 const btn = form.querySelector('button[type="submit"]');
@@ -590,13 +777,11 @@
                 }).then(function (res) {
                     return res.json().catch(function () { return { ok: false, message: 'Unable to create KOT. Please try again.' }; });
                 }).then(function (data) {
-                    if (data && data.ok && data.kot_url) {
-                        showPrintKot(data.kot_url);
+                    if (data && data.ok) {
                         showPosMessage(data.message || 'Kitchen order sent successfully.', false);
-                        refreshCart();
-                    } else {
-                        showPosMessage((data && data.message) ? data.message : 'Unable to create KOT. Please try again.', true);
+                        return refreshCart().then(function () { if (data.kot_url) showPrintKot(data.kot_url); });
                     }
+                    showPosMessage((data && data.message) ? data.message : 'Unable to create KOT. Please try again.', true);
                 }).catch(function () {
                     showPosMessage('Unable to create KOT. Please try again.', true);
                 }).finally(function () {
@@ -605,53 +790,35 @@
                 });
             });
 
-            // Order type and table are chosen in the popup when the first product is added.
-
-
-            // AJAX product search + category filter
+            // AJAX product search and category filter.
             async function reloadGrid(url) {
                 try {
-                    const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' } });
+                    if (!res.ok) throw new Error('grid failed');
                     const html = await res.text();
                     const doc = new DOMParser().parseFromString(html, 'text/html');
-                    const newGrid = doc.getElementById('pos-product-grid');
-                    const newPills = doc.getElementById('pos-category-pills');
-                    const oldGrid = document.getElementById('pos-product-grid');
-                    const oldPills = document.getElementById('pos-category-pills');
-                    if (newGrid && oldGrid) oldGrid.replaceWith(newGrid);
-                    if (newPills && oldPills) oldPills.replaceWith(newPills);
-                    rebindProductHandlers();
+                    ['pos-product-grid', 'pos-category-pills', 'pos-category-rail'].forEach(function (id) {
+                        const fresh = doc.getElementById(id);
+                        const current = document.getElementById(id);
+                        if (fresh && current) current.replaceWith(fresh);
+                    });
+                    history.replaceState(null, '', url);
                 } catch (e) { window.location.href = url; }
             }
-            function rebindProductHandlers() {
-                document.querySelectorAll('#pos-category-pills a').forEach(function (a) {
-                    a.addEventListener('click', function (e) { e.preventDefault(); reloadGrid(a.href); });
-                });
-            }
-            rebindProductHandlers();
-            document.querySelectorAll('.pos-search-form').forEach(function (form) {
-                form.addEventListener('submit', function (e) {
-                    e.preventDefault();
-                    const fd = new FormData(form);
-                    const params = new URLSearchParams(fd);
-                    const url = form.action + '?' + params.toString();
-                    reloadGrid(url);
-                    history.replaceState(null, '', url);
-                });
+
+            document.addEventListener('click', function (event) {
+                const link = event.target.closest('.pos-category-link');
+                if (!link) return;
+                event.preventDefault();
+                reloadGrid(link.href);
             });
 
-            // Convert qty +/- to AJAX (update form)
-            document.addEventListener('click', function (event) {
-                const btn = event.target.closest('[data-qty-step]');
-                if (!btn) return;
-                const form = btn.closest('form');
-                if (!form || !form.classList.contains('pos-update-form')) return;
-                const input = form.querySelector('input[name="quantity"]');
-                if (!input) return;
-                const step = parseFloat(btn.getAttribute('data-qty-step')) || 0;
-                const current = parseFloat(input.value) || 0;
-                input.value = Math.max(0, current + step);
-                submitCartForm(form);
+            document.addEventListener('submit', function (event) {
+                const form = event.target.closest('.pos-search-form');
+                if (!form) return;
+                event.preventDefault();
+                const params = new URLSearchParams(new FormData(form));
+                reloadGrid(form.action + '?' + params.toString());
             });
 
             document.addEventListener('keydown', function (event) {
@@ -686,6 +853,7 @@
                 }
 
                 if (event.key === 'Escape') {
+                    if (typing && target.blur) target.blur();
                     if (quickCustomer && !quickCustomer.classList.contains('hidden')) {
                         quickCustomer.classList.add('hidden');
                     }
@@ -696,7 +864,7 @@
 
             // Restaurant order flow: ask order type when the first product is added,
             // ask a table only for Dine-in, then remember the choice for the whole order.
-            @if ($isRestaurantTemplate)
+            @if ($restaurantFlow)
             (function () {
                 const state = {
                     chosenType: @json($orderTypeChosen ? $currentOrderType : ''),
@@ -752,21 +920,34 @@
                 async function submitPending() {
                     const form = pendingForm;
                     pendingForm = null;
-                    if (!form) return;
-                    const typeInput = form.querySelector('[data-order-type-input]');
-                    if (typeInput) typeInput.value = state.chosenType;
-                    let tableInput = form.querySelector('[data-table-id-input]');
-                    if (!tableInput) {
-                        tableInput = document.createElement('input');
-                        tableInput.type = 'hidden';
-                        tableInput.name = 'restaurant_table_id';
-                        tableInput.setAttribute('data-table-id-input', '');
-                        form.appendChild(tableInput);
+                    if (form) {
+                        const typeInput = form.querySelector('[data-order-type-input]');
+                        if (typeInput) typeInput.value = state.chosenType;
+                        let tableInput = form.querySelector('[data-table-id-input]');
+                        if (!tableInput) {
+                            tableInput = document.createElement('input');
+                            tableInput.type = 'hidden';
+                            tableInput.name = 'restaurant_table_id';
+                            tableInput.setAttribute('data-table-id-input', '');
+                            form.appendChild(tableInput);
+                        }
+                        tableInput.value = state.tableId || '';
                     }
-                    tableInput.value = state.tableId || '';
                     await applyOrderDetails();
-                    await submitCartForm(form);
-                    rebindCartHandlers();
+                    if (form) {
+                        await submitCartForm(form);
+                    } else {
+                        await refreshCart();
+                    }
+                }
+
+                function resetOrderState() {
+                    state.chosenType = '';
+                    state.tableId = '';
+                    state.tableName = '';
+                    state.phone = '';
+                    state.address = '';
+                    state.charge = 0;
                 }
 
                 document.addEventListener('click', function (e) {
@@ -774,14 +955,16 @@
                     if (addBtn) {
                         const form = addBtn.closest('form');
                         if (!form) return;
-                        if (state.chosenType !== '' || !cartIsEmpty()) {
-                            // Order already has a type (or cart has items): add directly.
+                        if (!cartIsEmpty()) {
+                            // The order already has items: add directly with the remembered order type.
                             const typeInput = form.querySelector('[data-order-type-input]');
                             if (typeInput && state.chosenType !== '') typeInput.value = state.chosenType;
                             return;
                         }
+                        // First product of a new order: always ask the order type.
                         e.preventDefault();
                         e.stopImmediatePropagation();
+                        resetOrderState();
                         pendingForm = form;
                         showModal(typeModal);
                         return;
@@ -814,6 +997,14 @@
                 });
 
                 tableModal?.addEventListener('click', function (e) {
+                    const skip = e.target.closest('[data-table-skip]');
+                    if (skip) {
+                        state.tableId = '';
+                        state.tableName = '';
+                        hideModal(tableModal);
+                        submitPending();
+                        return;
+                    }
                     const btn = e.target.closest('[data-table-id]');
                     if (!btn) return;
                     state.tableId = btn.getAttribute('data-table-id');
@@ -836,6 +1027,10 @@
                     submitPending();
                 });
 
+                // A held order or an emptied cart starts fresh: ask the order type again.
+                document.addEventListener('pos:order-reset', resetOrderState);
+                document.addEventListener('pos:cart-empty', resetOrderState);
+
                 // Escape closes the popup without touching the cart.
                 document.addEventListener('keydown', function (e) {
                     if (e.key === 'Escape') {
@@ -843,8 +1038,8 @@
                         closeAll();
                     }
                 });
-            })();            @endif
-
+            })();
+            @endif
         })();
     </script>
     @endpush

@@ -36,7 +36,7 @@ class NotificationController extends Controller
         ]);
     }
 
-    public function markRead(Request $request, TenantContext $context, AppNotification $notification): RedirectResponse
+    public function markRead(Request $request, TenantContext $context, AppNotification $notification): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         abort_unless($context->isSet(), 403);
         abort_unless((int) $notification->business_id === (int) $context->businessId(), 404);
@@ -46,10 +46,22 @@ class NotificationController extends Controller
             $notification->forceFill(['read_at' => now()])->save();
         }
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'id' => (int) $notification->id,
+                'unread' => AppNotification::query()
+                    ->where('business_id', $context->businessId())
+                    ->where('user_id', (int) $request->user()->id)
+                    ->whereNull('read_at')
+                    ->count(),
+            ]);
+        }
+
         return back();
     }
 
-    public function markAllRead(Request $request, TenantContext $context): RedirectResponse
+    public function markAllRead(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         abort_unless($context->isSet(), 403);
 
@@ -58,6 +70,10 @@ class NotificationController extends Controller
             ->where('user_id', $request->user()->id)
             ->whereNull('read_at')
             ->update(['read_at' => now()]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'unread' => 0]);
+        }
 
         return back()->with('status', 'All alerts marked as read.');
     }

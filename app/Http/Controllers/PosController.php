@@ -15,6 +15,8 @@ use App\Services\CartService;
 use App\Services\CashRegisterService;
 use App\Services\CheckoutService;
 use App\Services\ModuleAccessService;
+use App\Services\ModuleManager;
+use App\Services\PlanEntitlements;
 use App\Services\PosTemplateResolver;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +33,8 @@ class PosController extends Controller
         private readonly ModuleAccessService $moduleAccess,
         private readonly CashRegisterService $registers,
         private readonly PosTemplateResolver $templates,
+        private readonly ModuleManager $modules,
+        private readonly PlanEntitlements $entitlements,
     ) {
     }
 
@@ -98,6 +102,12 @@ class PosController extends Controller
 
         $posTemplate = $this->templates->forBusiness($business);
         $restaurantEnabled = $this->moduleAccess->allowsBusinessModule($business, 'restaurant');
+        // Restaurant type and module are ready, but the current plan has no industry_modules feature.
+        $restaurantPlanBlocked = ! $restaurantEnabled
+            && in_array($posTemplate['layout_key'] ?? '', ['restaurant_grid', 'quick_drinks', 'quick_order', 'production_orders', 'events_orders'], true)
+            && in_array('restaurant', $this->modules->keysForBusinessType($business->type?->slug), true)
+            && $this->modules->isEnabled((int) $business->id, 'restaurant')
+            && ! $this->entitlements->hasFeature($business, 'industry_modules');
         $restaurantTables = [];
         if ($restaurantEnabled) {
             $restaurantTables = \App\Models\RestaurantTable::query()
@@ -139,6 +149,7 @@ class PosController extends Controller
             'heldCount' => HeldSale::query()->where('business_id', $business->id)->where('user_id', $request->user()->id)->count(),
             'restaurantTables' => $restaurantTables,
             'restaurantEnabled' => $restaurantEnabled,
+            'restaurantPlanBlocked' => $restaurantPlanBlocked,
             'posTemplate' => $posTemplate,
         ]);
     }
@@ -285,7 +296,7 @@ class PosController extends Controller
         return redirect()->route('pos.index');
     }
 
-    public function updateCart(Request $request, TenantContext $context): RedirectResponse
+    public function updateCart(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeAction($context, 'sales.create');
 
@@ -323,7 +334,7 @@ class PosController extends Controller
         return redirect()->route('pos.index');
     }
 
-    public function removeFromCart(Request $request, TenantContext $context): RedirectResponse
+    public function removeFromCart(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeAction($context, 'sales.create');
 
@@ -608,9 +619,7 @@ class PosController extends Controller
             $orderType = 'dine_in';
         }
         $tableId = session('pos_restaurant_table_id');
-        if ($orderType === 'dine_in' && empty($tableId)) {
-            return response()->json(['success' => false, 'ok' => false, 'message' => 'Please select a table for Dine-in.'], 422);
-        }
+        // Table is optional for Dine-in orders.
 
         $deliveryPhone = session('pos_delivery_phone');
         $deliveryAddress = session('pos_delivery_address');

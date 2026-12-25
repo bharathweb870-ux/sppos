@@ -8,6 +8,21 @@
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-kd: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+    /* POS design tokens: light surface, warm orange primary, cool blue tertiary. */
+    --color-kd-surface: #f8f9ff;
+    --color-kd-surface-low: #eff4ff;
+    --color-kd-surface-container: #e5eeff;
+    --color-kd-surface-high: #dce9ff;
+    --color-kd-outline: #e0c0b1;
+    --color-kd-primary: #9d4300;
+    --color-kd-primary-soft: #f97316;
+    --color-kd-on-primary-container: #582200;
+    --color-kd-tertiary: #006398;
+    --color-kd-secondary: #5d5f5f;
+    --color-kd-secondary-text: #584237;
+    --color-kd-on-surface: #0b1c30;
 }
 
 @layer base {
@@ -30,6 +45,53 @@
     }
 }
 
+@layer components {
+    .material-symbols-outlined {
+        font-family: 'Material Symbols Outlined';
+        font-weight: normal;
+        font-style: normal;
+        line-height: 1;
+        letter-spacing: normal;
+        text-transform: none;
+        display: inline-block;
+        white-space: nowrap;
+        word-wrap: normal;
+        direction: ltr;
+        -webkit-font-feature-settings: 'liga';
+        -webkit-font-smoothing: antialiased;
+        font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+
+    .kd-scrollbar-hide {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .kd-scrollbar-hide::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* Ticket look for the cart and the order summary: white card with a serrated edge. */
+    .kd-ticket {
+        position: relative;
+    }
+
+    .kd-ticket::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -10px;
+        height: 10px;
+        pointer-events: none;
+        background:
+            linear-gradient(-135deg, #ffffff 5px, transparent 0),
+            linear-gradient(135deg, #ffffff 5px, transparent 0);
+        background-size: 10px 10px;
+        background-repeat: repeat-x;
+    }
+}
+
 /* Mobile usability: readable inputs and 44px touch targets. Desktop stays unchanged. */
 @media (max-width: 767px) {
     input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']),
@@ -42,6 +104,16 @@
     main [role='button'],
     [role='dialog'] button {
         min-height: 44px;
+    }
+
+    /* Compact POS controls keep their small height on mobile. */
+    main button.kd-compact-btn {
+        min-height: 32px;
+    }
+
+    main button.kd-qty-btn {
+        min-height: 36px;
+        min-width: 36px;
     }
 
     [role='dialog'] button {
