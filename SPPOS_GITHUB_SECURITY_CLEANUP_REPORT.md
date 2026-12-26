@@ -48,7 +48,11 @@ No secret values are included in this report.
   - `git rev-list --all --objects` contains no `.env.bak-tunnel` object.
   - History secret scan finds no `APP_KEY` value, private key or third-party token.
   - Only `.env.example` remains tracked under `.env*`.
-- **Remote force-push status: PENDING APPROVAL.** Until the rewritten `main` is force-pushed, the old commits (with the file) remain on GitHub at old commit hashes.
+- **Remote force-push: DONE after owner approval.** `origin/main` was force-pushed with `--force-with-lease` from old head `a1af3c1` to new history (head `3ef2355` at time of push).
+- Remote checks after push:
+  - `https://raw.githubusercontent.com/bharathweb870-ux/sppos/main/.env.bak-tunnel` returns 404.
+  - `.env.example` returns 200 (still tracked).
+  - The old commit file URL for `a1af3c1` still returns 200. GitHub keeps old commit objects/caches even after a force-push. Contact GitHub Support to purge old cached views and unreachable commits, or delete and recreate the repository if the owner wants a full purge.
 - Force-pushing rewritten history changes every commit hash after the first rewrite point. Consequences:
   - Anyone with a clone must re-clone or reset hard to the new `main`.
   - Open pull requests based on old commits can break.
@@ -102,8 +106,8 @@ If the encrypted settings are empty or not needed, an alternative is: generate a
 
 ## 7. Remaining risks
 
-- Until the rewritten history is force-pushed (approval required), GitHub still serves the old commits with `.env.bak-tunnel`.
-- Even after force-push, GitHub caches and old commit SHAs may retain the file; consider GitHub Support purge.
+- The old commit `a1af3c1` and earlier are still reachable on GitHub by commit SHA (verified with a raw file check returning 200). The file is gone from `main`, but GitHub caches/old objects remain until purged. Contact GitHub Support or recreate the repository.
+- Anyone who cloned or forked the repository before the rewrite still has the old history and the exposed key.
 - The exposed `APP_KEY` is compromised. Until the rotation and re-encryption in section 4 are done, encrypted `platform_settings` values are at risk if the DB is accessed.
 - The local `.env.bak-tunnel` still exists on disk (ignored). Delete it after rotation.
 - `thevsi-kuddi/` (3.5 GB) remains untracked; do not stage it.
