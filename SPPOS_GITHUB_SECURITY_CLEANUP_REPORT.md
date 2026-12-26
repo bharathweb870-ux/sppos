@@ -40,13 +40,15 @@ No secret values are included in this report.
 
 ## 3. Git history cleanup status
 
-- `.env.bak-tunnel` existed in all 10 commits from `47da455` to `a1af3c1`.
-- Local history was rewritten to remove `.env.bak-tunnel` from every commit on all refs.
+- `.env.bak-tunnel` existed in all 10 original commits from `47da455` to `a1af3c1`.
+- Local history was rewritten with `git filter-branch` to remove `.env.bak-tunnel` from every commit on all refs.
+- New local history has 11 commits, from `548b7a8` to the report commit on `main`.
 - Verification after rewrite:
   - `git log --all -- .env.bak-tunnel` returns no commits.
   - `git rev-list --all --objects` contains no `.env.bak-tunnel` object.
   - History secret scan finds no `APP_KEY` value, private key or third-party token.
-- **Remote force-push status: PENDING APPROVAL.** Until the rewritten `main` is force-pushed, the old commits (with the file) remain on GitHub.
+  - Only `.env.example` remains tracked under `.env*`.
+- **Remote force-push status: PENDING APPROVAL.** Until the rewritten `main` is force-pushed, the old commits (with the file) remain on GitHub at old commit hashes.
 - Force-pushing rewritten history changes every commit hash after the first rewrite point. Consequences:
   - Anyone with a clone must re-clone or reset hard to the new `main`.
   - Open pull requests based on old commits can break.
