@@ -49,20 +49,9 @@
 
                 $business = $ctx->business();
                 $entitlements = app(\App\Services\PlanEntitlements::class);
-                $modules = app(\App\Services\ModuleManager::class);
 
                 if (! empty($item['feature']) && ! $entitlements->hasFeature($business, (string) $item['feature'])) {
                     return false;
-                }
-
-                if (! empty($item['module'])) {
-                    $moduleKey = (string) $item['module'];
-                    if (! in_array($moduleKey, $modules->keysForBusinessType($business->type?->slug), true)) {
-                        return false;
-                    }
-                    if (! $modules->isEnabled((int) $business->id, $moduleKey)) {
-                        return false;
-                    }
                 }
 
                 return true;
