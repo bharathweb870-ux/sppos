@@ -209,7 +209,34 @@ class CartService
         $this->save($cart);
     }
 
-    public function loadFromHeld(array $items, ?int $customerId): void
+    public function discountType(): ?string
+    {
+        $type = $this->cart()['discount_type'] ?? null;
+        return $type === null ? null : (string) $type;
+    }
+
+    public function discountValue(): float
+    {
+        return (float) ($this->cart()['discount_value'] ?? 0);
+    }
+
+    public function setDiscount(?string $type, mixed $value): void
+    {
+        $cart = $this->cart();
+        $cart['discount_type'] = $type === 'percent' ? 'percent' : ($type === 'amount' ? 'amount' : null);
+        $cart['discount_value'] = max(0.0, round((float) $value, 2));
+        $this->save($cart);
+    }
+
+    public function clearDiscount(): void
+    {
+        $cart = $this->cart();
+        $cart['discount_type'] = null;
+        $cart['discount_value'] = 0.0;
+        $this->save($cart);
+    }
+
+    public function loadFromHeld(array $items, ?int $customerId, array $heldCart = []): void
     {
         $cart = $this->freshCart();
 
@@ -238,6 +265,10 @@ class CartService
         }
 
         $cart['customer_id'] = $customerId;
+        if (isset($heldCart['discount_type'])) {
+            $cart['discount_type'] = $heldCart['discount_type'];
+            $cart['discount_value'] = (float) ($heldCart['discount_value'] ?? 0);
+        }
         $this->save($cart);
     }
 
@@ -247,7 +278,7 @@ class CartService
     public function computed(): array
     {
         $items = $this->items();
-        $empty = ['lines' => [], 'subtotal' => 0.0, 'discount_total' => 0.0, 'tax_total' => 0.0, 'total' => 0.0];
+        $empty = ['lines' => [], 'subtotal' => 0.0, 'discount_total' => 0.0, 'tax_total' => 0.0, 'total' => 0.0, 'cart_discount' => 0.0, 'cart_discount_type' => null, 'cart_discount_value' => 0.0];
 
         if ($items === []) {
             return $empty;
@@ -282,6 +313,7 @@ class CartService
 
         $lines = [];
         $subtotal = '0.00';
+        $eligibleSubtotal = '0.00';
         $discountTotal = '0.00';
         $taxTotal = '0.00';
         $total = '0.00';
@@ -357,9 +389,40 @@ class CartService
             ];
 
             $subtotal = bcadd($subtotal, $lineSubtotal, 2);
+            if ((bool) $product->is_discount_eligible) {
+                $eligibleSubtotal = bcadd($eligibleSubtotal, $lineSubtotal, 2);
+            }
             $discountTotal = bcadd($discountTotal, $discount, 2);
             $taxTotal = bcadd($taxTotal, $tax, 2);
             $total = bcadd($total, $lineTotal, 2);
+        }
+
+        // Cart-level discount (from the Discount button).
+        $itemDiscountTotal = $discountTotal;
+        $cartDiscount = '0.00';
+        $type = $this->discountType();
+        $value = $this->discountValue();
+        if ($type !== null && $value > 0) {
+            if ($type === 'percent') {
+                $cartDiscount = bcdiv(bcmul($eligibleSubtotal, number_format($value, 2, '.', ''), 6), '100', 2);
+            } else {
+                $cartDiscount = number_format($value, 2, '.', '');
+            }
+            $maxCartDiscount = bcsub($eligibleSubtotal, $itemDiscountTotal, 2);
+            if (bccomp($maxCartDiscount, '0', 2) < 0) {
+                $maxCartDiscount = '0.00';
+            }
+            if (bccomp($cartDiscount, $maxCartDiscount, 2) > 0) {
+                $cartDiscount = $maxCartDiscount;
+            }
+            if (bccomp($cartDiscount, '0', 2) < 0) {
+                $cartDiscount = '0.00';
+            }
+            $discountTotal = bcadd($discountTotal, $cartDiscount, 2);
+            $total = bcsub($total, $cartDiscount, 2);
+            if (bccomp($total, '0', 2) < 0) {
+                $total = '0.00';
+            }
         }
 
         return [
@@ -368,6 +431,9 @@ class CartService
             'discount_total' => (float) $discountTotal,
             'tax_total' => (float) $taxTotal,
             'total' => (float) $total,
+            'cart_discount' => (float) $cartDiscount,
+            'cart_discount_type' => $type,
+            'cart_discount_value' => $value,
         ];
     }
 
@@ -387,6 +453,8 @@ class CartService
             'customer_id' => null,
             'key' => (string) Str::uuid(),
             'business_id' => $this->currentBusinessId(),
+            'discount_type' => null,
+            'discount_value' => 0.0,
         ];
     }
 

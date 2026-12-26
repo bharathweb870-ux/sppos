@@ -391,6 +391,8 @@ Route::get('/subscriptions/upgrade', [SubscriptionController::class, 'upgrade'])
         Route::post('/pos/cart/update', [PosController::class, 'updateCart'])->name('pos.cart.update');
         Route::post('/pos/cart/remove', [PosController::class, 'removeFromCart'])->name('pos.cart.remove');
         Route::post('/pos/cart/clear', [PosController::class, 'clearCart'])->name('pos.cart.clear');
+        Route::post('/pos/cart/discount', [PosController::class, 'applyDiscount'])->name('pos.cart.discount');
+        Route::post('/pos/cart/discount/clear', [PosController::class, 'clearDiscount'])->name('pos.cart.discount.clear');
         Route::post('/pos/customer', [PosController::class, 'setCustomer'])->name('pos.customer');
         Route::post('/pos/order-details', [PosController::class, 'setOrderDetails'])->name('pos.order-details');
         Route::post('/pos/send-kitchen', [PosController::class, 'sendToKitchen'])->name('pos.send-kitchen');

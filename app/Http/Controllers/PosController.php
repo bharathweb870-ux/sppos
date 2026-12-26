@@ -366,6 +366,41 @@ class PosController extends Controller
         return redirect()->route('pos.index')->with('status', 'Cart cleared.');
     }
 
+    public function applyDiscount(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        $this->authorizeAction($context, 'sales.create');
+
+        if (! $context->hasPermission('sales.discount')) {
+            throw ValidationException::withMessages(['discount' => 'You do not have permission to apply discounts.']);
+        }
+
+        $data = $request->validate([
+            'type' => ['required', 'string', 'in:percent,amount'],
+            'value' => ['required', 'numeric', 'min:0', 'max:999999999'],
+        ]);
+
+        $this->cart->setDiscount($data['type'], (float) $data['value']);
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'cart' => $this->cart->computed()]);
+        }
+
+        return redirect()->route('pos.index');
+    }
+
+    public function clearDiscount(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        $this->authorizeAction($context, 'sales.create');
+
+        $this->cart->clearDiscount();
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'cart' => $this->cart->computed()]);
+        }
+
+        return redirect()->route('pos.index');
+    }
+
     public function setCustomer(Request $request, TenantContext $context): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeAction($context, 'sales.create');
@@ -470,6 +505,8 @@ class PosController extends Controller
             'customer_id' => $this->cart->customerId(),
             'cart' => [
                 'items' => $this->cart->items(),
+                'discount_type' => $this->cart->discountType(),
+                'discount_value' => $this->cart->discountValue(),
                 'order_type' => session('pos_order_type'),
                 'restaurant_table_id' => session('pos_restaurant_table_id'),
                 'delivery_phone' => session('pos_delivery_phone'),
@@ -520,16 +557,15 @@ class PosController extends Controller
 
         $items = (array) ($heldSale->cart['items'] ?? []);
         $customerId = $heldSale->customer_id;
+        $heldCart = (array) ($heldSale->cart ?? []);
 
         if ($customerId !== null) {
             $valid = Customer::query()->where('business_id', $context->businessId())->whereKey($customerId)->exists();
             $customerId = $valid ? $customerId : null;
         }
 
-        $this->cart->loadFromHeld($items, $customerId);
+        $this->cart->loadFromHeld($items, $customerId, $heldCart);
         session(['pos_branch_id' => $heldSale->branch_id]);
-
-        $heldCart = (array) ($heldSale->cart ?? []);
         session()->forget(['pos_order_type', 'pos_restaurant_table_id', 'pos_delivery_phone', 'pos_delivery_address', 'pos_delivery_charge', 'pos_pending_kitchen_order_id']);
         if (! empty($heldCart['order_type'])) {
             session(['pos_order_type' => $heldCart['order_type']]);

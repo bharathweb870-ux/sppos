@@ -76,7 +76,7 @@
 
                             <dl class="space-y-1 text-sm">
                                 <div class="flex justify-between text-kd-secondary-text"><dt>Subtotal</dt><dd>{{ number_format($cart['subtotal'], 2) }}</dd></div>
-                                <div class="flex justify-between text-kd-secondary-text"><dt>Discount</dt><dd>-{{ number_format($cart['discount_total'], 2) }}</dd></div>
+                                <div class="flex justify-between text-kd-secondary-text"><dt>Discount</dt><dd class="flex items-center gap-2">-{{ number_format($cart['discount_total'], 2) }} @if ($tenantContext->hasPermission('sales.discount'))<button type="button" id="pos-payment-discount-edit" class="text-xs font-bold text-kd-primary hover:underline">Edit</button>@endif</dd></div>
                                 <div class="flex justify-between text-kd-secondary-text"><dt>Tax</dt><dd>{{ number_format($cart['tax_total'], 2) }}</dd></div>
                                 <div class="flex items-baseline justify-between border-t border-kd-outline/40 pt-2">
                                     <dt class="text-lg font-bold text-kd-on-surface">Total</dt>
@@ -210,6 +210,33 @@
             </button>
         </div>
     </template>
+
+    @if ($tenantContext->hasPermission('sales.discount'))
+        <div id="pos-discount-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-kd-on-surface/50 p-4">
+            <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+                <h3 class="text-lg font-extrabold text-kd-on-surface">Apply Discount</h3>
+                <div class="mt-4 space-y-3">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-kd-secondary-text">Discount Type</p>
+                        <div class="mt-1 flex gap-2">
+                            <button type="button" data-discount-modal-type="percent" class="flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-white">Percentage %</button>
+                            <button type="button" data-discount-modal-type="amount" class="flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-white">Amount {{ $business->currency }}</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold uppercase tracking-wide text-kd-secondary-text">Discount Value</label>
+                        <input id="pos-discount-modal-value" type="number" step="0.01" min="0" inputmode="decimal" class="mt-1 w-full rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface focus:border-kd-primary-soft focus:outline-none" placeholder="Enter value">
+                        <p id="pos-discount-modal-calc" class="mt-1 text-xs font-semibold text-kd-secondary-text"></p>
+                    </div>
+                </div>
+                <div class="mt-5 flex gap-2">
+                    <button type="button" id="pos-discount-modal-cancel" class="flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">Cancel</button>
+                    <button type="button" id="pos-discount-modal-apply" class="flex-1 rounded-lg bg-kd-primary-soft px-3 py-2 text-sm font-bold text-white shadow-md hover:opacity-90">Apply Discount</button>
+                </div>
+                <button type="button" id="pos-discount-modal-remove" class="mt-3 w-full text-center text-xs font-bold text-red-600 hover:underline">Remove discount</button>
+            </div>
+        </div>
+    @endif
 @endsection
 
 @push('scripts')
@@ -368,6 +395,19 @@
 
             const checkoutForm = document.getElementById('checkout-form');
             if (checkoutForm) {
+                // Enter in a payment field completes the sale, like the Complete Sale button.
+                checkoutForm.addEventListener('keydown', function (event) {
+                    if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+                    const target = event.target;
+                    if (! target || ! target.matches) return;
+                    if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON' || target.tagName === 'SELECT') return;
+                    event.preventDefault();
+                    if (typeof checkoutForm.requestSubmit === 'function') {
+                        checkoutForm.requestSubmit();
+                    } else {
+                        checkoutForm.submit();
+                    }
+                });
                 checkoutForm.addEventListener('submit', function (event) {
                     if (checkoutForm.dataset.submitting === '1') {
                         event.preventDefault();
@@ -408,6 +448,63 @@
 
             syncMethodCards();
             recalc();
+        })();
+
+        (function () {
+            const modal = document.getElementById('pos-discount-modal');
+            const btn = document.getElementById('pos-payment-discount-edit');
+            if (!modal || !btn) return;
+            const valueInput = document.getElementById('pos-discount-modal-value');
+            const calc = document.getElementById('pos-discount-modal-calc');
+            const applyBtn = document.getElementById('pos-discount-modal-apply');
+            const cancelBtn = document.getElementById('pos-discount-modal-cancel');
+            const removeBtn = document.getElementById('pos-discount-modal-remove');
+            let type = 'percent';
+            function setType(t) {
+                type = t;
+                modal.querySelectorAll('[data-discount-modal-type]').forEach(function (b) {
+                    const selected = b.getAttribute('data-discount-modal-type') === t;
+                    b.classList.toggle('bg-kd-primary-soft', selected);
+                    b.classList.toggle('text-white', selected);
+                    b.classList.toggle('bg-kd-surface-low', !selected);
+                    b.classList.toggle('text-kd-on-surface', !selected);
+                });
+            }
+            function openModal() { modal.classList.remove('hidden'); modal.classList.add('flex'); valueInput.value = ''; setType('percent'); }
+            function closeModal() { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+            btn.addEventListener('click', openModal);
+            cancelBtn.addEventListener('click', closeModal);
+            modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+            modal.querySelectorAll('[data-discount-modal-type]').forEach(function (b) {
+                b.addEventListener('click', function () { setType(b.getAttribute('data-discount-modal-type')); });
+            });
+            valueInput.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); applyBtn.click(); }
+            });
+            applyBtn.addEventListener('click', async function () {
+                const val = parseFloat(valueInput.value);
+                if (!Number.isFinite(val) || val < 0) { alert('Enter a valid discount value.'); return; }
+                const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                const res = await fetch('{{ route('pos.cart.discount') }}', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
+                    body: new URLSearchParams({ _token: token, type: type, value: val })
+                });
+                if (!res.ok) { alert('Could not apply discount.'); return; }
+                closeModal();
+                window.location.reload();
+            });
+            removeBtn.addEventListener('click', async function () {
+                const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                const res = await fetch('{{ route('pos.cart.discount.clear') }}', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
+                    body: new URLSearchParams({ _token: token })
+                });
+                if (!res.ok) { alert('Could not remove discount.'); return; }
+                closeModal();
+                window.location.reload();
+            });
         })();
     </script>
 @endpush

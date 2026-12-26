@@ -328,7 +328,7 @@
                             <div class="space-y-3">
                                 @foreach ($cart['lines'] as $line)
                                     <div class="pos-cart-line">
-                                        <form method="POST" action="{{ route('pos.cart.update') }}" class="pos-update-form grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:flex lg:flex-nowrap lg:gap-2">
+                                                                                    <form method="POST" action="{{ route('pos.cart.update') }}" data-line-price="{{ $line['price'] }}" class="pos-update-form grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:flex lg:flex-nowrap lg:gap-2">
                                             @csrf
                                             <input type="hidden" name="line_key" value="{{ $line['line_key'] }}">
                                             <input type="hidden" name="product_id" value="{{ $line['product_id'] }}">
@@ -367,10 +367,7 @@
                                                     <button type="button" data-qty-step="1" aria-label="Increase quantity"
                                                             class="kd-qty-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-kd-outline/25 bg-kd-surface-low text-base font-bold text-kd-primary transition hover:bg-white lg:h-8 lg:w-8">+</button>
                                                 </div>
-                                                @if ($tenantContext->hasPermission('sales.discount'))
-                                                    <input name="discount" type="number" step="0.01" min="0" inputmode="decimal" aria-label="Discount" value="{{ number_format($line['discount'], 2, '.', '') }}"
-                                                           class="h-9 w-16 rounded-lg border border-kd-outline/25 bg-kd-surface-low px-1 text-center text-xs focus:border-kd-primary-soft focus:bg-white focus:outline-none lg:h-8 lg:w-14" title="Discount">
-                                                @endif
+                                                <input name="discount" type="hidden" value="{{ number_format($line['discount'], 2, '.', '') }}">
                                             </div>
                                             <div class="order-4 text-right lg:order-3 lg:shrink-0">
                                                 <p class="text-sm font-extrabold text-kd-on-surface">{{ number_format($line['line_total'], 2) }}</p>
@@ -415,15 +412,28 @@
                         </div>
                     </dl>
 
-                    @if ($tenantContext->hasPermission('sales.hold'))
-                        <form method="POST" action="{{ route('pos.hold') }}" class="pos-hold-form mt-3 flex gap-2">
-                            @csrf
-                            <input name="note" type="text" placeholder="{{ $holdNotePlaceholder }}" maxlength="255" class="min-w-0 flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm focus:border-kd-primary-soft focus:outline-none">
-                            <button type="submit" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">
-                                <span class="material-symbols-outlined text-[18px]">pause_circle</span>
-                                Hold order
-                            </button>
-                        </form>
+                    @if ($tenantContext->hasPermission('sales.hold') || $tenantContext->hasPermission('sales.discount'))
+                        <div class="mt-3 flex gap-2">
+                            @if ($tenantContext->hasPermission('sales.discount'))
+                                <button type="button" id="pos-discount-open" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">
+                                    <span class="material-symbols-outlined text-[18px]">sell</span>
+                                    Discount
+                                    @if (($cart['cart_discount'] ?? 0) > 0)
+                                        <span class="rounded-full bg-kd-primary-soft/15 px-1.5 py-0.5 text-[10px] font-bold text-kd-primary">-{{ number_format($cart['cart_discount'], 2) }}</span>
+                                    @endif
+                                </button>
+                            @endif
+                            @if ($tenantContext->hasPermission('sales.hold'))
+                                <form method="POST" action="{{ route('pos.hold') }}" class="pos-hold-form flex min-w-0 flex-1 gap-2">
+                                    @csrf
+                                    <input name="note" type="text" placeholder="{{ $holdNotePlaceholder }}" maxlength="255" class="min-w-0 flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm focus:border-kd-primary-soft focus:outline-none">
+                                    <button type="submit" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">
+                                        <span class="material-symbols-outlined text-[18px]">pause_circle</span>
+                                        Hold order
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
                     @endif
 
                     @if ($restaurantFlow)
@@ -453,6 +463,32 @@
                     </a>
                 </div>
             </aside>
+        </div>
+
+        {{-- Discount modal --}}
+        <div id="pos-discount-modal" class="fixed inset-0 z-[80] hidden items-center justify-center bg-kd-on-surface/50 p-4">
+            <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+                <h3 class="text-lg font-extrabold text-kd-on-surface">Apply Discount</h3>
+                <div class="mt-4 space-y-3">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-kd-secondary-text">Discount Type</p>
+                        <div class="mt-1 flex gap-2">
+                            <button type="button" data-discount-modal-type="percent" class="flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-white">Percentage %</button>
+                            <button type="button" data-discount-modal-type="amount" class="flex-1 rounded-lg border border-kd-outline/30 bg-kd-surface-low px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-white">Amount {{ $business->currency }}</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold uppercase tracking-wide text-kd-secondary-text">Discount Value</label>
+                        <input id="pos-discount-modal-value" type="number" step="0.01" min="0" inputmode="decimal" class="mt-1 w-full rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface focus:border-kd-primary-soft focus:outline-none" placeholder="Enter value">
+                        <p id="pos-discount-modal-calc" class="mt-1 text-xs font-semibold text-kd-secondary-text"></p>
+                    </div>
+                </div>
+                <div class="mt-5 flex gap-2">
+                    <button type="button" id="pos-discount-modal-cancel" class="flex-1 rounded-lg border border-kd-outline/30 bg-white px-3 py-2 text-sm font-bold text-kd-on-surface hover:bg-kd-surface-low">Cancel</button>
+                    <button type="button" id="pos-discount-modal-apply" class="flex-1 rounded-lg bg-kd-primary-soft px-3 py-2 text-sm font-bold text-white shadow-md hover:opacity-90">Apply Discount</button>
+                </div>
+                <button type="button" id="pos-discount-modal-remove" class="mt-3 w-full text-center text-xs font-bold text-red-600 hover:underline">Remove discount</button>
+            </div>
         </div>
 
         <div id="pos-cart-backdrop" class="fixed inset-0 z-[65] hidden bg-kd-on-surface/50 lg:hidden"></div>
@@ -622,9 +658,125 @@
                 }
             }
 
+            // Cart-level discount modal.
+            (function () {
+                const modal = document.getElementById('pos-discount-modal');
+                if (!modal) return;
+                const valueInput = document.getElementById('pos-discount-modal-value');
+                const calc = document.getElementById('pos-discount-modal-calc');
+                const applyBtn = document.getElementById('pos-discount-modal-apply');
+                const cancelBtn = document.getElementById('pos-discount-modal-cancel');
+                const removeBtn = document.getElementById('pos-discount-modal-remove');
+                let type = 'percent';
+
+                function setType(t) {
+                    type = t;
+                    modal.querySelectorAll('[data-discount-modal-type]').forEach(function (b) {
+                        const selected = b.getAttribute('data-discount-modal-type') === t;
+                        b.classList.toggle('bg-kd-primary-soft', selected);
+                        b.classList.toggle('text-white', selected);
+                        b.classList.toggle('bg-kd-surface-low', !selected);
+                        b.classList.toggle('text-kd-on-surface', !selected);
+                    });
+                    updateCalc();
+                }
+
+                function updateCalc() {
+                    if (!calc) return;
+                    const val = parseFloat(valueInput.value);
+                    const safe = Number.isFinite(val) && val >= 0 ? val : 0;
+                    // Subtotal from the cart DOM.
+                    let subtotal = 0;
+                    const subEl = Array.from(document.querySelectorAll('#pos-cart dt')).find(function (d) { return d.textContent.trim() === 'Subtotal'; });
+                    if (subEl) { const dd = subEl.nextElementSibling; if (dd) subtotal = parseFloat(dd.textContent.replace(/[^0-9.]/g, '')) || 0; }
+                    let amount = 0;
+                    if (type === 'percent') amount = (subtotal * safe) / 100;
+                    else amount = safe;
+                    if (!Number.isFinite(amount) || amount < 0) amount = 0;
+                    calc.textContent = type === 'percent' ? 'Calculated discount: ' + amount.toFixed(2) : '';
+                }
+
+                function openModal() {
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                    valueInput.value = '';
+                    calc.textContent = '';
+                    setType('percent');
+                }
+                function closeModal() {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                }
+
+                // The Discount button is inside the cart, which AJAX replaces, so delegate the click.
+                document.addEventListener('click', function (e) { if (e.target.closest('#pos-discount-open')) openModal(); });
+                cancelBtn.addEventListener('click', closeModal);
+                modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+                modal.querySelectorAll('[data-discount-modal-type]').forEach(function (b) {
+                    b.addEventListener('click', function () { setType(b.getAttribute('data-discount-modal-type')); });
+                });
+                valueInput.addEventListener('input', updateCalc);
+                valueInput.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') { e.preventDefault(); applyBtn.click(); }
+                });
+
+                applyBtn.addEventListener('click', async function () {
+                    const val = parseFloat(valueInput.value);
+                    if (!Number.isFinite(val) || val < 0) { showPosMessage('Enter a valid discount value.', true); return; }
+                    const token = csrfToken();
+                    const res = await fetch('{{ route('pos.cart.discount') }}', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
+                        body: new URLSearchParams({ _token: token, type: type, value: val })
+                    });
+                    if (!res.ok) { showPosMessage('Could not apply discount.', true); return; }
+                    closeModal();
+                    await refreshCart();
+                    showPosMessage('Discount applied.', false);
+                });
+
+                removeBtn.addEventListener('click', async function () {
+                    const token = csrfToken();
+                    const res = await fetch('{{ route('pos.cart.discount.clear') }}', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
+                        body: new URLSearchParams({ _token: token })
+                    });
+                    if (!res.ok) { showPosMessage('Could not remove discount.', true); return; }
+                    closeModal();
+                    await refreshCart();
+                    showPosMessage('Discount removed.', false);
+                });
+            })();
+
+            function syncDiscount(form) {
+                if (!form) return;
+                const typeSel = form.querySelector('[data-discount-type]');
+                const valueInput = form.querySelector('[data-discount-value]');
+                const hidden = form.querySelector('[data-discount-amount]');
+                if (!typeSel || !valueInput || !hidden) return;
+                const type = typeSel.value;
+                const val = parseFloat(valueInput.value);
+                const safeVal = Number.isFinite(val) && val >= 0 ? val : 0;
+                const qtyInput = form.querySelector('input[name="quantity"]');
+                const qty = parseFloat(qtyInput ? qtyInput.value : '0');
+                const safeQty = Number.isFinite(qty) && qty >= 0 ? qty : 0;
+                const price = parseFloat(form.dataset.linePrice || '0');
+                let amount = 0;
+                if (type === 'percent') {
+                    amount = (price * safeQty * safeVal) / 100;
+                } else {
+                    amount = safeVal;
+                }
+                if (!Number.isFinite(amount) || amount < 0) amount = 0;
+                amount = Math.round(amount * 100) / 100;
+                hidden.value = amount.toFixed(2);
+            }
+
             async function submitCartForm(form, options) {
                 if (!form) return null;
                 const opts = options || {};
+                if (form.classList && form.classList.contains('pos-update-form')) syncDiscount(form);
                 if (!opts.force && form.dataset.submitting === '1') return null;
                 form.dataset.submitting = '1';
                 const btn = form.querySelector('button[type="submit"]');
@@ -689,10 +841,50 @@
                 }
             });
 
+            // Live-update the converted amount while typing a percentage.
+            document.addEventListener('input', function (event) {
+                const target = event.target;
+                if (!target || !target.matches) return;
+                if (target.matches('.pos-update-form [data-discount-value], .pos-update-form [data-discount-type], .pos-update-form input[name="quantity"]')) {
+                    const form = target.closest('.pos-update-form');
+                    if (form) syncDiscount(form);
+                }
+            });
+
             // Quantity and discount changes update the cart by AJAX.
             document.addEventListener('change', function (event) {
                 const target = event.target;
                 if (!target || !target.matches) return;
+                if (target.matches('.pos-update-form [data-discount-type], .pos-update-form [data-discount-value]')) {
+                    const form = target.closest('.pos-update-form');
+                    if (form) {
+                        const typeSel = form.querySelector('[data-discount-type]');
+                        const valueInput = form.querySelector('[data-discount-value]');
+                        const hidden = form.querySelector('[data-discount-amount]');
+                        // Switching to %: clear the value so an amount is not treated as a percent.
+                        if (target === typeSel && typeSel && typeSel.value === 'percent') {
+                            if (valueInput) valueInput.value = '';
+                            if (hidden) hidden.value = '0.00';
+                            syncDiscount(form);
+                        }
+                        // Entering a percent: convert it to an amount and switch back to Amt.
+                        if (target !== typeSel && typeSel && typeSel.value === 'percent' && valueInput && valueInput.value !== '') {
+                            syncDiscount(form);
+                            if (hidden) valueInput.value = hidden.value;
+                            typeSel.value = 'amount';
+                            syncDiscount(form);
+                        }
+                        // Switching to Amt: show the current amount.
+                        if (target === typeSel && typeSel && typeSel.value === 'amount' && valueInput && hidden) {
+                            syncDiscount(form);
+                            valueInput.value = hidden.value;
+                            syncDiscount(form);
+                        }
+                        syncDiscount(form);
+                        queueCartTask(function () { return submitCartForm(form, { force: true }); });
+                    }
+                    return;
+                }
                 if (target.matches('.pos-update-form input[name="quantity"], .pos-update-form input[name="discount"]')) {
                     const form = target.closest('.pos-update-form');
                     if (form) queueCartTask(function () { return submitCartForm(form, { force: true }); });

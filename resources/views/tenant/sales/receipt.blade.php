@@ -138,9 +138,19 @@
 
     @if (request()->boolean('print'))
         <script>
-            window.addEventListener('load', function () {
-                setTimeout(function () { window.print(); }, 250);
-            });
+            (function () {
+                var done = false;
+                function printBill() {
+                    if (done) return;
+                    done = true;
+                    window.print();
+                }
+                if (document.readyState === 'complete') {
+                    setTimeout(printBill, 250);
+                } else {
+                    window.addEventListener('load', function () { setTimeout(printBill, 250); });
+                }
+            })();
         </script>
     @endif
 </body>
