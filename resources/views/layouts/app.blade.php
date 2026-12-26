@@ -61,9 +61,6 @@
                     if (! $modules->isEnabled((int) $business->id, $moduleKey)) {
                         return false;
                     }
-                    if (! $entitlements->hasFeature($business, 'industry_modules')) {
-                        return false;
-                    }
                 }
 
                 return true;
@@ -74,6 +71,9 @@
         $subscriptionEntitled = $ctx !== null && auth()->check()
             ? app(\App\Services\PlanEntitlements::class)->isEntitled($ctx->business())
             : true;
+        $canSwitchBusiness = $ctx !== null && auth()->check()
+            ? app(\App\Services\PlanEntitlements::class)->canSwitchBusiness(auth()->user(), $ctx->business())
+            : false;
         $businessLogo = ($tenantBusiness ?? null) ? optional(\App\Models\BusinessSetting::query()->first())->logo_path : null;
     @endphp
     <div class="flex min-h-screen">
@@ -117,10 +117,12 @@
                     @endforeach
                 @endforeach
 
-                <a href="{{ route('businesses.choose') }}" class="mt-3 flex min-h-[40px] items-center gap-3 rounded-lg border border-kd-outline/30 bg-white/60 px-3 py-2 text-sm font-semibold text-kd-on-surface transition hover:bg-white">
-                    <span class="material-symbols-outlined text-[18px]">swap_horiz</span>
-                    Switch business
-                </a>
+                @if ($canSwitchBusiness)
+                    <a href="{{ route('businesses.choose') }}" class="mt-3 flex min-h-[40px] items-center gap-3 rounded-lg border border-kd-outline/30 bg-white/60 px-3 py-2 text-sm font-semibold text-kd-on-surface transition hover:bg-white">
+                        <span class="material-symbols-outlined text-[18px]">swap_horiz</span>
+                        Switch business
+                    </a>
+                @endif
             </nav>
 
             <div class="border-t border-kd-outline/25 p-4 text-xs text-kd-secondary-text">
@@ -254,10 +256,12 @@
                     @endforeach
                 @endforeach
 
-                <a href="{{ route('businesses.choose') }}" class="mt-3 flex min-h-[44px] items-center gap-3 rounded-lg border border-kd-outline/30 bg-white/60 px-3 py-2.5 text-sm font-semibold text-kd-on-surface hover:bg-white">
-                    <span class="material-symbols-outlined text-[18px]">swap_horiz</span>
-                    Switch business
-                </a>
+                @if ($canSwitchBusiness)
+                    <a href="{{ route('businesses.choose') }}" class="mt-3 flex min-h-[44px] items-center gap-3 rounded-lg border border-kd-outline/30 bg-white/60 px-3 py-2.5 text-sm font-semibold text-kd-on-surface hover:bg-white">
+                        <span class="material-symbols-outlined text-[18px]">swap_horiz</span>
+                        Switch business
+                    </a>
+                @endif
             </nav>
 
             <div class="shrink-0 border-t border-kd-outline/25 p-4 text-xs text-kd-secondary-text">

@@ -46,7 +46,7 @@ class SubscriptionPlanSeeder extends Seeder
                 'max_branches' => 10,
                 'max_employees' => 100,
                 'max_products' => 50000,
-                'features' => ['core', 'pos', 'inventory', 'purchases', 'reports', 'finance', 'industry_modules'],
+                'features' => ['core', 'pos', 'inventory', 'purchases', 'reports', 'finance', 'multi_business'],
                 'is_active' => true,
             ],
         ];

@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\UsesTenantAccess;
 use App\Services\ModuleManager;
 use App\Services\ModuleRegistry;
-use App\Services\PlanEntitlements;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +17,6 @@ class ModuleController extends Controller
     public function __construct(
         private readonly ModuleRegistry $registry,
         private readonly ModuleManager $manager,
-        private readonly PlanEntitlements $entitlements,
     ) {}
 
     public function index(TenantContext $context): View
@@ -58,10 +56,6 @@ class ModuleController extends Controller
 
         if ($enable && ! in_array($module, $this->manager->keysForBusinessType($business->type?->slug), true)) {
             abort(403);
-        }
-
-        if ($enable && ! $this->entitlements->hasFeature($business, 'industry_modules')) {
-            return redirect()->route('subscription.upgrade', ['feature' => 'industry_modules']);
         }
 
         if ($enable) {

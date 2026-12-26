@@ -7,6 +7,7 @@ use App\Models\Business;
 use App\Models\Employee;
 use App\Models\Product;
 use App\Models\Subscription;
+use App\Models\User;
 
 /**
  * Subscription limits checked on the server before paid features are used.
@@ -55,6 +56,23 @@ class PlanEntitlements
     public function hasFeature(Business $business, string $feature): bool
     {
         return $this->isEntitled($business) && in_array($feature, $this->features($business), true);
+    }
+
+    /**
+     * Free and Starter plans allow one business. Professional allows switching
+     * between businesses. Switching is allowed when the current business or
+     * any business the user belongs to has the multi_business feature.
+     */
+    public function canSwitchBusiness(User $user, ?Business $currentBusiness = null): bool
+    {
+        if ($currentBusiness !== null && $this->hasFeature($currentBusiness, 'multi_business')) {
+            return true;
+        }
+
+        return $user->activeMemberships()->contains(
+            fn ($membership) => $membership->business !== null
+                && $this->hasFeature($membership->business, 'multi_business')
+        );
     }
 
     public function plansWithFeature(string $feature): \Illuminate\Support\Collection

@@ -320,15 +320,37 @@ class Phase21IntegrationTest extends TestCase
         $this->actingAs($mobileOwner)->get('/variants')->assertForbidden();
     }
 
-    public function test_subscription_required_even_when_module_enabled_and_type_compatible(): void
+    public function test_module_access_uses_business_type_and_enabled_module_without_plan_feature(): void
     {
-        [$groceryOwner, $grocery, $branch] = $this->provision('grocery-store', 'trial');
+        [$groceryOwner, $grocery] = $this->provision('grocery-store', 'trial');
 
         $this->assertContains('grocery', app(ModuleManager::class)->enabledFor($grocery->id));
-        $this->actingAs($groceryOwner)->get('/batches')->assertForbidden();
+        $this->actingAs($groceryOwner)->get('/batches')->assertOk();
+        $this->assertTrue(app(ModuleAccessService::class)->allowsBusinessModule($grocery, 'grocery'));
 
-        $context = app(TenantContext::class);
+        app(ModuleManager::class)->disable((int) $grocery->id, 'grocery');
         $this->assertFalse(app(ModuleAccessService::class)->allowsBusinessModule($grocery, 'grocery'));
+    }
+
+    public function test_free_plan_clothing_module_can_be_toggled_without_navigation_entry(): void
+    {
+        [$clothingOwner, $clothing] = $this->provision('clothing-store', 'trial');
+
+        $this->assertContains('clothing', app(ModuleManager::class)->enabledFor($clothing->id));
+        $this->actingAs($clothingOwner)->get('/variants')->assertOk();
+        $this->actingAs($clothingOwner)->get('/dashboard')->assertOk()->assertDontSee('Variants');
+
+        // Disable, then enable the module again on the free plan.
+        $this->actingAs($clothingOwner)->post(route('modules.toggle', 'clothing'), ['enable' => '0'])
+            ->assertRedirect(route('modules.index'));
+        $this->assertFalse(app(ModuleManager::class)->isEnabled((int) $clothing->id, 'clothing'));
+        $this->actingAs($clothingOwner)->get('/variants')->assertForbidden();
+        $this->actingAs($clothingOwner)->get('/dashboard')->assertOk()->assertDontSee('Variants');
+
+        $this->actingAs($clothingOwner)->post(route('modules.toggle', 'clothing'), ['enable' => '1'])
+            ->assertRedirect(route('modules.index'));
+        $this->assertTrue(app(ModuleManager::class)->isEnabled((int) $clothing->id, 'clothing'));
+        $this->actingAs($clothingOwner)->get('/variants')->assertOk();
     }
 
     public function test_permission_required_for_module_routes(): void

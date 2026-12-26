@@ -102,12 +102,6 @@ class PosController extends Controller
 
         $posTemplate = $this->templates->forBusiness($business);
         $restaurantEnabled = $this->moduleAccess->allowsBusinessModule($business, 'restaurant');
-        // Restaurant type and module are ready, but the current plan has no industry_modules feature.
-        $restaurantPlanBlocked = ! $restaurantEnabled
-            && in_array($posTemplate['layout_key'] ?? '', ['restaurant_grid', 'quick_drinks', 'quick_order', 'production_orders', 'events_orders'], true)
-            && in_array('restaurant', $this->modules->keysForBusinessType($business->type?->slug), true)
-            && $this->modules->isEnabled((int) $business->id, 'restaurant')
-            && ! $this->entitlements->hasFeature($business, 'industry_modules');
         $restaurantTables = [];
         if ($restaurantEnabled) {
             $restaurantTables = \App\Models\RestaurantTable::query()
@@ -149,7 +143,6 @@ class PosController extends Controller
             'heldCount' => HeldSale::query()->where('business_id', $business->id)->where('user_id', $request->user()->id)->count(),
             'restaurantTables' => $restaurantTables,
             'restaurantEnabled' => $restaurantEnabled,
-            'restaurantPlanBlocked' => $restaurantPlanBlocked,
             'posTemplate' => $posTemplate,
         ]);
     }

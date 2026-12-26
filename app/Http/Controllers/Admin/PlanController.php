@@ -81,6 +81,7 @@ class PlanController extends Controller
             ->map(fn (string $feature) => trim($feature))
             ->filter()
             ->unique()
+            ->reject(fn (string $feature) => $feature === 'industry_modules')
             ->values()
             ->all();
 

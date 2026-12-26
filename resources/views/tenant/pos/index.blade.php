@@ -59,15 +59,6 @@
     @endphp
 
     <div class="kd-pos flex min-h-0 flex-1 flex-col gap-2 pb-[calc(76px+env(safe-area-inset-bottom))] sm:gap-3 lg:pb-0" data-pos-layout="{{ $layoutKey }}" data-pos-flow="{{ $posFlow }}">
-        @if ($restaurantPlanBlocked ?? false)
-            <div id="pos-restaurant-plan-blocked" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                <p class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-[20px]">info</span>
-                    <span>Order type, table and KOT are off because your plan does not include industry modules. Upgrade to turn them on.</span>
-                </p>
-                <a href="{{ route('subscription.upgrade', ['feature' => 'industry_modules']) }}" class="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">View plans</a>
-            </div>
-        @endif
         <div id="pos-template-bar" class="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-kd-outline/25 bg-white px-2.5 py-1.5 text-[11px] shadow-sm sm:gap-2 sm:px-4 sm:py-2 sm:text-xs">
             <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
                 <span class="inline-flex max-w-full items-center gap-1 rounded-full bg-kd-primary-soft/15 px-2 py-0.5 font-bold text-kd-primary sm:px-3 sm:py-1">

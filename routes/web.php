@@ -253,7 +253,8 @@ Route::get('/subscriptions/upgrade', [SubscriptionController::class, 'upgrade'])
 
         // Restaurant operations are shared by Admin and POS interfaces.
         // Controllers enforce module, subscription, permission and branch access.
-        Route::middleware('feature:industry_modules')->group(function () {
+        // Industry modules depend on business type compatibility and the module toggle, not the plan.
+        Route::group([], function () {
             Route::get('/restaurant', [RestaurantController::class, 'index'])->name('restaurant.index');
             Route::get('/restaurant/waiter', [RestaurantController::class, 'waiter'])->name('restaurant.waiter');
             Route::get('/restaurant/kitchen', [RestaurantController::class, 'kitchen'])->name('restaurant.kitchen');

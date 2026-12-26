@@ -5,20 +5,31 @@ namespace App\Http\Controllers;
 use App\Models\Business;
 use App\Models\BusinessMembership;
 use App\Services\InterfaceResolver;
+use App\Services\PlanEntitlements;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class BusinessSwitchController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, PlanEntitlements $entitlements): View|RedirectResponse
     {
+        $memberships = $request->user()->activeMemberships();
+        $currentId = $request->session()->get('current_business_id');
+        $current = $currentId !== null ? Business::query()->find($currentId) : null;
+
+        // Free and Starter plans allow one business. Only Professional can switch.
+        if ($memberships->isNotEmpty() && ! $entitlements->canSwitchBusiness($request->user(), $current)) {
+            return redirect()->route('subscription.upgrade', ['feature' => 'multi_business'])
+                ->with('status', 'Your plan allows one business. Upgrade to Professional to switch business.');
+        }
+
         return view('tenant.choose-business', [
-            'memberships' => $request->user()->activeMemberships(),
+            'memberships' => $memberships,
         ]);
     }
 
-    public function switch(Request $request, Business $business, InterfaceResolver $resolver): RedirectResponse
+    public function switch(Request $request, Business $business, InterfaceResolver $resolver, PlanEntitlements $entitlements): RedirectResponse
     {
         // The membership row is the only source of truth for access.
         $membership = BusinessMembership::query()
@@ -28,6 +39,13 @@ class BusinessSwitchController extends Controller
             ->first();
 
         abort_if($membership === null || $business->status !== 'active', 403);
+
+        $currentId = $request->session()->get('current_business_id');
+        $current = $currentId !== null ? Business::query()->find($currentId) : null;
+        $allowed = ($current !== null && $entitlements->hasFeature($current, 'multi_business'))
+            || $entitlements->hasFeature($business, 'multi_business');
+
+        abort_unless($allowed, 403, 'Your plan allows one business. Upgrade to Professional to switch business.');
 
         $request->session()->put('current_business_id', $business->id);
         $request->session()->forget('pos_mode');

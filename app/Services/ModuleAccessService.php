@@ -7,13 +7,12 @@ use App\Tenancy\TenantContext;
 
 /**
  * Central module access check:
- * business type compatibility + module enabled + subscription + permission + branch.
+ * business type compatibility + module enabled + permission + branch.
  */
 class ModuleAccessService
 {
     public function __construct(
         private readonly ModuleManager $modules,
-        private readonly PlanEntitlements $entitlements,
     ) {}
 
     public function allowsBusinessModule(Business $business, string $module): bool
@@ -22,11 +21,7 @@ class ModuleAccessService
             return false;
         }
 
-        if (! $this->modules->isEnabled((int) $business->id, $module)) {
-            return false;
-        }
-
-        return $this->entitlements->hasFeature($business, 'industry_modules');
+        return $this->modules->isEnabled((int) $business->id, $module);
     }
 
     public function allows(TenantContext $context, string $module, string $action = 'view', ?int $branchId = null): bool

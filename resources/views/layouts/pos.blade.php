@@ -63,9 +63,6 @@
                     if (! $modules->isEnabled((int) $business->id, $moduleKey)) {
                         return false;
                     }
-                    if (! $entitlements->hasFeature($business, 'industry_modules')) {
-                        return false;
-                    }
                 }
 
                 return true;

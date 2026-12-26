@@ -276,13 +276,14 @@ class InterfaceSeparationTest extends PosTestCase
         ]);
         $otherOwner->forceFill(['email_verified_at' => now()])->save();
 
-        $plan = \App\Models\SubscriptionPlan::query()->where('slug', 'trial')->firstOrFail();
+        // Only the Professional plan allows switching between businesses.
+        $plan = \App\Models\SubscriptionPlan::query()->where('slug', 'professional')->firstOrFail();
         $subscription = new \App\Models\Subscription([
             'subscription_plan_id' => $plan->id,
-            'status' => \App\Models\Subscription::STATUS_TRIAL,
+            'status' => \App\Models\Subscription::STATUS_ACTIVE,
             'billing_cycle' => 'monthly',
             'starts_at' => now(),
-            'trial_ends_at' => now()->addDays((int) $plan->trial_days),
+            'ends_at' => now()->addMonth(),
         ]);
         $subscription->business_id = $otherBusiness->id;
         $subscription->save();
